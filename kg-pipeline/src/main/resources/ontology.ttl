@@ -1,0 +1,94 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix transport: <http://transport.example.org/ontology#> .
+
+# Transport Ontology for Public Transport Data
+
+# Classes
+transport:TransportDeparture a rdfs:Class ;
+    rdfs:label "Transport Departure" ;
+    rdfs:comment "Represents a departure event for a transport vehicle (train, bus, etc.)" .
+
+transport:TransportStop a rdfs:Class ;
+    rdfs:label "Transport Stop" ;
+    rdfs:comment "Represents a physical stop or station where transport vehicles pick up or drop off passengers" .
+
+transport:TransportLine a rdfs:Class ;
+    rdfs:label "Transport Line" ;
+    rdfs:comment "Represents a transport line or route (e.g., train line, bus route)" .
+
+# Properties for TransportDeparture
+transport:hasName a rdf:Property ;
+    rdfs:label "has name" ;
+    rdfs:comment "The name or identifier of the transport vehicle" ;
+    rdfs:domain transport:TransportDeparture ;
+    rdfs:range xsd:string .
+
+transport:hasType a rdf:Property ;
+    rdfs:label "has type" ;
+    rdfs:comment "The type of transport (e.g., train, bus, tram)" ;
+    rdfs:domain transport:TransportDeparture ;
+    rdfs:range xsd:string .
+
+transport:hasStopId a rdf:Property ;
+    rdfs:label "has stop ID" ;
+    rdfs:comment "Unique identifier for the stop or station" ;
+    rdfs:domain transport:TransportDeparture ;
+    rdfs:range xsd:string .
+
+transport:hasStopName a rdf:Property ;
+    rdfs:label "has stop name" ;
+    rdfs:comment "The name of the stop or station" ;
+    rdfs:domain transport:TransportDeparture ;
+    rdfs:range xsd:string .
+
+transport:hasDirection a rdf:Property ;
+    rdfs:label "has direction" ;
+    rdfs:comment "The direction or destination of the transport" ;
+    rdfs:domain transport:TransportDeparture ;
+    rdfs:range xsd:string .
+
+transport:hasPlannedTime a rdf:Property ;
+    rdfs:label "has planned time" ;
+    rdfs:comment "The scheduled departure time" ;
+    rdfs:domain transport:TransportDeparture ;
+    rdfs:range xsd:dateTime .
+
+transport:hasActualTime a rdf:Property ;
+    rdfs:label "has actual time" ;
+    rdfs:comment "The actual departure time" ;
+    rdfs:domain transport:TransportDeparture ;
+    rdfs:range xsd:dateTime .
+
+transport:hasDelay a rdf:Property ;
+    rdfs:label "has delay" ;
+    rdfs:comment "The delay in minutes" ;
+    rdfs:domain transport:TransportDeparture ;
+    rdfs:range xsd:integer .
+
+transport:hasPlatform a rdf:Property ;
+    rdfs:label "has platform" ;
+    rdfs:comment "The platform or gate number" ;
+    rdfs:domain transport:TransportDeparture ;
+    rdfs:range xsd:string .
+
+transport:hasLine a rdf:Property ;
+    rdfs:label "has line" ;
+    rdfs:comment "The line number or identifier" ;
+    rdfs:domain transport:TransportDeparture ;
+    rdfs:range xsd:string .
+
+# Properties for TransportStop
+transport:hasLatitude a rdf:Property ;
+    rdfs:label "has latitude" ;
+    rdfs:comment "The latitude coordinate of the stop" ;
+    rdfs:domain transport:TransportStop ;
+    rdfs:range xsd:double .
+
+transport:hasLongitude a rdf:Property ;
+    rdfs:label "has longitude" ;
+    rdfs:comment "The longitude coordinate of the stop" ;
+    rdfs:domain transport:TransportStop ;
+    rdfs:range xsd:double .
+

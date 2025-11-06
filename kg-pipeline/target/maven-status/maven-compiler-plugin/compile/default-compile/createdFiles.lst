@@ -1,0 +1,4 @@
+com/transport/pipeline/SparqlInterface.class
+com/transport/pipeline/ApiConnector.class
+com/transport/pipeline/DataProcessor.class
+com/transport/pipeline/RdfMapper.class

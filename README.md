@@ -1,93 +1,367 @@
-# INHN0021-bpc-transport_dashboard
+# INHN0021 - Public Transport Knowledge Graph Dashboard
 
+A client-server application that converts public transport API data into RDF and visualizes it on an interactive dashboard.
 
+## Project Structure
 
-## Getting started
+- **server/**: Java Spring Boot backend that handles client requests and coordinates API polling
+- **kg-pipeline/**: Java data engineering core for API connection, data processing, and RDF mapping
+- **client/**: Web-based visualization dashboard with interactive map
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## Prerequisites
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+Before you begin, ensure you have the following installed:
 
-## Add your files
+1. **Java Development Kit (JDK) 17 or higher**
+   - Download from: https://adoptium.net/
+   - Verify installation: `java -version`
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+2. **Apache Maven 3.6+**
+   - Download from: https://maven.apache.org/download.cgi
+   - Verify installation: `mvn -version`
 
+3. **Apache Jena Fuseki** (SPARQL endpoint server)
+   - Download from: https://jena.apache.org/download/
+   - Or use Docker: `docker run -d --name fuseki -p 3030:3030 -e ADMIN_PASSWORD=admin stain/jena-fuseki`
+
+4. **Web Server** (for serving the client)
+   - Python: `python -m http.server 3000`
+   - Node.js: `npx http-server -p 3000`
+   - Or any other static file server
+
+5. **API Keys** (optional, for production APIs)
+   - Deutsche Bahn API key (if required)
+   - Flixbus API key (if required)
+
+## Setup Instructions
+
+### Step 1: Set Up Apache Jena Fuseki (SPARQL Endpoint)
+
+The knowledge graph requires a SPARQL endpoint. You can set it up in two ways:
+
+#### Option A: Using Docker (Recommended)
+
+```bash
+docker run -d --name fuseki -p 3030:3030 -e ADMIN_PASSWORD=admin stain/jena-fuseki
 ```
-cd existing_repo
-git remote add origin https://gitlab.lrz.de/gero.von.manstein/inhn0021.git
-git branch -M main
-git push -uf origin main
+
+**Note:** If the image doesn't exist, it will be pulled automatically from Docker Hub.
+
+#### Option B: Manual Installation (If Docker doesn't work)
+
+1. **Download Apache Jena Fuseki:**
+   - Go to: https://jena.apache.org/download/
+   - Download the latest "apache-jena-fuseki" distribution (ZIP or TAR.GZ)
+   - Extract the archive to a folder (e.g., `C:\fuseki` or `~/fuseki`)
+
+2. **Run Fuseki Server:**
+   
+   **Windows:**
+   ```cmd
+   cd C:\fuseki
+   fuseki-server.bat --update --mem /transport
+   ```
+   
+   **Linux/Mac:**
+   ```bash
+   cd ~/fuseki
+   ./fuseki-server --update --mem /transport
+   ```
+
+3. **Access the web interface:**
+   - Open browser: http://localhost:3030
+   - You should see the Fuseki interface
+
+4. **Create a new dataset:**
+   - Click "Manage datasets" (or go to http://localhost:3030/#/manage)
+   - Click "Add new dataset"
+   - Dataset name: `transport`
+   - Dataset type: Select "in-memory" (or "Persistent" for data persistence)
+   - Check "Allow update" checkbox
+   - Click "Create dataset"
+
+**Alternative: Create dataset via command line**
+```bash
+# Windows
+fuseki-server.bat --update --mem /transport
+
+# Linux/Mac  
+./fuseki-server --update --mem /transport
 ```
 
-## Integrate with your tools
+This automatically creates the `/transport` dataset with update enabled.
 
-- [ ] [Set up project integrations](https://gitlab.lrz.de/gero.von.manstein/inhn0021/-/settings/integrations)
+### Step 2: Configure Environment Variables (Optional)
 
-## Collaborate with your team
+If you have API keys, set them as environment variables:
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+**Windows (PowerShell):**
+```powershell
+$env:DB_API_KEY="your-deutsche-bahn-api-key"
+$env:FLIXBUS_API_KEY="your-flixbus-api-key"
+```
 
-## Test and Deploy
+**Windows (Command Prompt):**
+```cmd
+set DB_API_KEY=your-deutsche-bahn-api-key
+set FLIXBUS_API_KEY=your-flixbus-api-key
+```
 
-Use the built-in continuous integration in GitLab.
+**Linux/Mac:**
+```bash
+export DB_API_KEY="your-deutsche-bahn-api-key"
+export FLIXBUS_API_KEY="your-flixbus-api-key"
+```
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+### Step 3: Build the Projects
 
-***
+Open a terminal in the project root directory and build both Maven projects:
 
-# Editing this README
+```bash
+# Build the server
+cd server
+mvn clean install
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+# Build the kg-pipeline
+cd ../kg-pipeline
+mvn clean install
 
-## Suggestions for a good README
+# Return to root
+cd ..
+```
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+**Note:** The first build will download all dependencies, which may take a few minutes.
 
-## Name
-Choose a self-explaining name for your project.
+### Step 4: Run the Server
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+In a terminal, navigate to the server directory and run:
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+```bash
+cd server
+mvn spring-boot:run
+```
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+Or if you've built the JAR:
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+```bash
+java -jar target/server-1.0-SNAPSHOT.jar
+```
+
+You should see:
+```
+Transport Server started successfully!
+```
+
+The server will be available at: http://localhost:8080
+
+**Verify the server is running:**
+- Open: http://localhost:8080/api/health
+- You should see: `{"status":"healthy","service":"transport-server"}`
+
+### Step 5: Serve the Client
+
+Open a **new terminal** and navigate to the client directory:
+
+**Using Python:**
+```bash
+cd client
+python -m http.server 3000
+```
+
+**Using Node.js:**
+```bash
+cd client
+npx http-server -p 3000
+```
+
+**Using PHP:**
+```bash
+cd client
+php -S localhost:3000
+```
+
+The client will be available at: http://localhost:3000
+
+### Step 6: Access the Dashboard
+
+1. Open your web browser
+2. Navigate to: http://localhost:3000
+3. You should see the Public Transport Dashboard
 
 ## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+### Using the Dashboard
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+1. **Apply Filters:**
+   - Enter a station name (e.g., "Berlin")
+   - Select a transport type (Train, Bus, etc.)
+   - Choose a time range
+   - Click "Apply Filters"
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+2. **View Results:**
+   - The map will show markers for transport locations
+   - The table below will display departure information
+   - Delays are highlighted in red, early arrivals in green
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+3. **Clear Filters:**
+   - Click "Clear Filters" to reset all filters
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+### API Endpoints
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+The server provides the following REST endpoints:
+
+- `GET /api/health` - Health check endpoint
+- `POST /api/filters` - Send filter criteria to the server
+- `GET /api/data` - Retrieve filtered transport data
+
+**Example API calls:**
+
+```bash
+# Health check
+curl http://localhost:8080/api/health
+
+# Send filters
+curl -X POST http://localhost:8080/api/filters \
+  -H "Content-Type: application/json" \
+  -d '{"station":"Berlin","transportType":"train","timeRange":"1h"}'
+
+# Get filtered data
+curl "http://localhost:8080/api/data?station=Berlin&transportType=train"
+```
+
+## Development with IntelliJ IDEA
+
+### Importing the Projects
+
+1. Open IntelliJ IDEA
+2. File → Open → Select the project root folder (`inhn0021`)
+3. IntelliJ should detect the Maven projects automatically
+4. Wait for Maven to download dependencies (check the bottom-right progress bar)
+
+### Running from IntelliJ
+
+1. **Server:**
+   - Navigate to `server/src/main/java/Application.java`
+   - Right-click → Run 'Application.main()'
+   - Or use the green play button next to the `main` method
+
+2. **Client:**
+   - Use IntelliJ's built-in web server, or
+   - Right-click `client/index.html` → Open in Browser
+   - Or use an external web server as described in Step 5
+
+### Project Structure in IntelliJ
+
+- **server** - Main application module (Spring Boot)
+- **kg-pipeline** - Library module (can be added as a dependency to server)
+- **client** - Static web files
+
+## Troubleshooting
+
+### Server won't start
+
+- **Port 8080 already in use:**
+  - Change the port in `server/src/main/resources/application.properties`
+  - Or stop the process using port 8080
+
+- **Maven build fails:**
+  - Ensure you have JDK 17+ installed
+  - Check internet connection (Maven needs to download dependencies)
+  - Try: `mvn clean install -U` (forces update of dependencies)
+
+### SPARQL endpoint connection issues
+
+- **Connection refused:**
+  - Ensure Fuseki is running on port 3030
+  - Check: http://localhost:3030
+  - Verify the dataset "transport" exists
+
+- **Update endpoint not working:**
+  - Ensure the dataset has "Allow update" enabled
+  - Check Fuseki logs for errors
+
+### Client can't connect to server
+
+- **CORS errors:**
+  - Ensure the server is running on port 8080
+  - Check browser console for specific error messages
+  - Verify CORS settings in `server/src/main/java/Controller.java`
+
+- **404 errors:**
+  - Check that the server is running
+  - Verify the API base URL in `client/dashboard.js` matches your server port
+
+### No data displayed
+
+- The current implementation has placeholder endpoints
+- You need to integrate the kg-pipeline components with the server
+- Connect `ApiConnector`, `DataProcessor`, `RdfMapper`, and `SparqlInterface` to the `Controller`
+
+## Next Steps
+
+1. **Integrate the Pipeline:**
+   - Connect the kg-pipeline components to the server's Controller
+   - Implement the actual API polling logic
+   - Set up scheduled tasks to fetch data periodically
+
+2. **Configure Real APIs:**
+   - Obtain API keys for Deutsche Bahn or Flixbus
+   - Update API endpoints in `Config.java`
+   - Test API connectivity
+
+3. **Enhance the Dashboard:**
+   - Add real-time updates
+   - Implement auto-refresh functionality
+   - Add more visualization options
+
+## Project Architecture
+
+```
+┌─────────────┐
+│   Client    │ (HTML/JS/CSS)
+│  (Browser)  │
+└──────┬──────┘
+       │ HTTP/REST
+       │
+┌──────▼──────┐
+│   Server    │ (Spring Boot)
+│  (Port 8080)│
+└──────┬──────┘
+       │
+       ├──────────────┐
+       │              │
+┌──────▼──────┐  ┌────▼────────┐
+│ kg-pipeline │  │  SPARQL     │
+│  (Jena)     │  │  Endpoint   │
+└──────┬──────┘  │  (Fuseki)   │
+       │         └─────────────┘
+       │
+┌──────▼──────┐
+│ Public APIs │
+│ (DB/Flixbus)│
+└─────────────┘
+```
+
+## Dependencies
+
+### Server
+- Spring Boot 3.2.0
+- Apache HttpClient 5.2.1
+- Jackson (JSON processing)
+
+### kg-pipeline
+- Apache Jena 4.9.0 (RDF processing)
+- Apache HttpClient 5.2.1
+- Jackson (JSON processing)
+
+### Client
+- Leaflet.js (Map visualization)
+- Vanilla JavaScript (No framework required)
 
 ## License
-For open source projects, say how it is licensed.
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+[Add your license here]
+
+## Authors
+
+[Add author information here]
