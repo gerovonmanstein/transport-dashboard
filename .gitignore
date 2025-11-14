@@ -16,9 +16,11 @@ target/
 data/gtfs/
 data/logs/*.log
 data/fuseki/
+gtfs/
 
 # Fuseki setup (can be downloaded)
-fuseki-setup/apache-jena-fuseki-*/
+fuseki-setup/
+fuseki-setup/**
 
 # OS
 .DS_Store
@@ -29,4 +31,8 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Slides (large PDFs)
+slides/
+slides/**
 
