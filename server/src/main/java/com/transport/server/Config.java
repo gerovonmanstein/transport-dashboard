@@ -13,10 +13,22 @@ public class Config {
     // External API Configuration
     public static final String DEUTSCHE_BAHN_API_BASE_URL = "https://api.deutschebahn.com/freeplan/v1";
     public static final String FLIXBUS_API_BASE_URL = "https://flixbus.p.rapidapi.com";
+    public static final String GTFS_API_BASE_URL = "https://gtfs.de/api/v1";
     
     // API Keys (should be loaded from environment variables in production)
     public static final String DEUTSCHE_BAHN_API_KEY = System.getenv("DB_API_KEY");
     public static final String FLIXBUS_API_KEY = System.getenv("FLIXBUS_API_KEY");
+    public static final String GTFS_API_KEY = System.getenv("GTFS_API_KEY");
+    
+    // GTFS Configuration
+    public static final String GTFS_DEFAULT_REGION = "bavaria"; // Options: "bavaria", "baden-wuerttemberg"
+    
+    // GTFS Realtime Feed URLs
+    public static final String GTFS_RT_FREE_FEED_URL = "https://realtime.gtfs.de/realtime-free.pb";
+    public static final long GTFS_RT_UPDATE_INTERVAL_MS = 10000; // 10 seconds (matches feed update frequency)
+    
+    // GTFS Static Feed URLs (free feeds from gtfs.de)
+    public static final String GTFS_STATIC_FEED_BASE_URL = "https://gtfs.de/feeds/";
     
     // SPARQL Endpoint Configuration
     public static final String SPARQL_ENDPOINT_URL = "http://localhost:3030/transport/sparql";

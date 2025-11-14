@@ -9,89 +9,74 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 <body>
-    <div class="container">
-        <header>
-            <h1>Public Transport Live Dashboard</h1>
-            <p>Real-time transport information from public APIs</p>
-        </header>
+    <!-- Selected Station Header -->
+    <header id="station-header" class="station-header">
+        <div class="station-header-content">
+            <h1 id="selected-station-name">Select a Station</h1>
+            <p id="selected-station-info">Start typing a station name to search</p>
+        </div>
+    </header>
 
-        <div class="dashboard">
-            <aside class="sidebar">
-                <div class="filter-section">
-                    <h2>Filters</h2>
-                    
-                    <div class="filter-group">
-                        <label for="station-filter">Station:</label>
-                        <input type="text" id="station-filter" placeholder="Enter station name...">
-                    </div>
+    <!-- Fullscreen Map -->
+    <div id="map" class="fullscreen-map"></div>
 
-                    <div class="filter-group">
-                        <label for="transport-type-filter">Transport Type:</label>
-                        <select id="transport-type-filter">
-                            <option value="">All Types</option>
-                            <option value="train">Train</option>
-                            <option value="bus">Bus</option>
-                            <option value="tram">Tram</option>
-                            <option value="subway">Subway</option>
-                        </select>
-                    </div>
-
-                    <div class="filter-group">
-                        <label for="time-range-filter">Time Range:</label>
-                        <select id="time-range-filter">
-                            <option value="1h">Next Hour</option>
-                            <option value="2h">Next 2 Hours</option>
-                            <option value="4h">Next 4 Hours</option>
-                            <option value="24h">Next 24 Hours</option>
-                        </select>
-                    </div>
-
-                    <button id="apply-filters" class="btn-primary">Apply Filters</button>
-                    <button id="clear-filters" class="btn-secondary">Clear Filters</button>
+    <!-- Filters Overlay (Left) -->
+    <div class="overlay filters-overlay">
+        <div class="overlay-content">
+            <h2>Filters</h2>
+            
+            <div class="filter-group">
+                <label for="station-filter">Station:</label>
+                <div class="autocomplete-container">
+                    <input type="text" id="station-filter" placeholder="Search station..." autocomplete="off">
+                    <div id="autocomplete-dropdown" class="autocomplete-dropdown"></div>
                 </div>
+            </div>
 
-                <div class="status-section">
-                    <h3>Status</h3>
-                    <div id="status-indicator" class="status-indicator">
-                        <span class="status-dot"></span>
-                        <span id="status-text">Ready</span>
-                    </div>
-                    <div id="last-update">Last update: Never</div>
-                </div>
-            </aside>
+            <div class="filter-group">
+                <label for="transport-type-filter">Transport Type:</label>
+                <select id="transport-type-filter">
+                    <option value="">All Types</option>
+                    <option value="train">Train</option>
+                    <option value="bus">Bus</option>
+                    <option value="tram">Tram</option>
+                    <option value="subway">Subway</option>
+                </select>
+            </div>
 
-            <main class="main-content">
-                <div class="map-container">
-                    <div id="map"></div>
-                </div>
+            <div class="filter-group">
+                <label for="time-range-filter">Time Range:</label>
+                <select id="time-range-filter">
+                    <option value="1h">Next Hour</option>
+                    <option value="2h">Next 2 Hours</option>
+                    <option value="4h">Next 4 Hours</option>
+                    <option value="24h">Next 24 Hours</option>
+                </select>
+            </div>
 
-                <div class="data-table-container">
-                    <h2>Departures</h2>
-                    <table id="departures-table">
-                        <thead>
-                            <tr>
-                                <th>Line</th>
-                                <th>Type</th>
-                                <th>Direction</th>
-                                <th>Station</th>
-                                <th>Planned Time</th>
-                                <th>Actual Time</th>
-                                <th>Delay</th>
-                                <th>Platform</th>
-                            </tr>
-                        </thead>
-                        <tbody id="departures-tbody">
-                            <tr>
-                                <td colspan="8" class="no-data">No data available. Apply filters to load data.</td>
-                            </tr>
-                        </tbody>
-                    </table>
+            <button id="apply-filters" class="btn-primary">Apply Filters</button>
+            <button id="clear-filters" class="btn-secondary">Clear</button>
+
+            <div class="status-section">
+                <div id="status-indicator" class="status-indicator">
+                    <span class="status-dot"></span>
+                    <span id="status-text">Ready</span>
                 </div>
-            </main>
+                <div id="last-update">Last update: Never</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Departures Overlay (Right) -->
+    <div class="overlay departures-overlay">
+        <div class="overlay-content">
+            <h2>Departures</h2>
+            <div id="departures-list" class="departures-list">
+                <div class="no-data">Select a station to see departures</div>
+            </div>
         </div>
     </div>
 
     <script src="dashboard.js"></script>
 </body>
 </html>
-

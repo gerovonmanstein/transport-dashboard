@@ -36,15 +36,95 @@ public class SparqlInterface {
     
     /**
      * Stores an RDF model in the knowledge graph
+     * Handles large models by storing in batches
      * @param model Jena Model containing RDF triples
      */
     public void storeModel(Model model) {
         try {
-            UpdateRequest update = UpdateFactory.create();
-            update.add("INSERT DATA { " + modelToString(model) + " }");
-            connection.update(update);
+            if (model.isEmpty()) {
+                System.out.println("Model is empty, nothing to store");
+                return;
+            }
+            
+            long modelSize = model.size();
+            System.out.println("Storing model with " + modelSize + " statements...");
+            
+            // For large models, use PUT to replace the entire dataset
+            // This is more efficient than INSERT for bulk loading
+            try {
+                // Use PUT method to replace the entire dataset
+                connection.put(model);
+                System.out.println("Successfully stored model with " + modelSize + " statements using PUT");
+            } catch (Exception e) {
+                System.err.println("PUT method failed, trying LOAD: " + e.getMessage());
+                
+                // Fallback: try LOAD method
+                try {
+                    connection.load(model);
+                    System.out.println("Successfully stored model with " + modelSize + " statements using LOAD");
+                } catch (Exception e2) {
+                    System.err.println("LOAD method also failed, trying batch INSERT: " + e2.getMessage());
+                    
+                    // Final fallback: store in smaller batches
+                    storeModelInBatches(model);
+                }
+            }
         } catch (Exception e) {
             System.err.println("Error storing model: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+    
+    /**
+     * Stores a model in batches to avoid memory issues
+     */
+    private void storeModelInBatches(Model model) {
+        try {
+            int batchSize = 10000; // Store 10k statements at a time
+            int totalStatements = (int) model.size();
+            int batches = (totalStatements / batchSize) + 1;
+            
+            System.out.println("Storing model in " + batches + " batches of " + batchSize + " statements...");
+            
+            java.util.Iterator<org.apache.jena.rdf.model.Statement> stmtIterator = model.listStatements();
+            int currentBatch = 0;
+            Model batchModel = org.apache.jena.rdf.model.ModelFactory.createDefaultModel();
+            
+            while (stmtIterator.hasNext()) {
+                batchModel.add(stmtIterator.next());
+                
+                if (batchModel.size() >= batchSize || !stmtIterator.hasNext()) {
+                    currentBatch++;
+                    try {
+                        // Use PUT for first batch (replaces), then LOAD for subsequent (adds)
+                        if (currentBatch == 1) {
+                            connection.put(batchModel);
+                        } else {
+                            connection.load(batchModel);
+                        }
+                        System.out.println("Stored batch " + currentBatch + "/" + batches + " (" + batchModel.size() + " statements)");
+                    } catch (Exception e) {
+                        System.err.println("Error storing batch " + currentBatch + ": " + e.getMessage());
+                        // Try alternative: use SPARQL INSERT
+                        try {
+                            java.io.StringWriter writer = new java.io.StringWriter();
+                            batchModel.write(writer, "TURTLE");
+                            String turtle = writer.toString();
+                            UpdateRequest update = UpdateFactory.create();
+                            update.add("INSERT DATA { " + turtle + " }");
+                            connection.update(update);
+                            System.out.println("Stored batch " + currentBatch + " using SPARQL INSERT");
+                        } catch (Exception e2) {
+                            System.err.println("SPARQL INSERT also failed for batch " + currentBatch + ": " + e2.getMessage());
+                        }
+                    }
+                    batchModel = org.apache.jena.rdf.model.ModelFactory.createDefaultModel();
+                }
+            }
+            
+            System.out.println("Successfully stored all batches");
+        } catch (Exception e) {
+            System.err.println("Error in batch storage: " + e.getMessage());
             e.printStackTrace();
         }
     }
@@ -68,7 +148,20 @@ public class SparqlInterface {
                     
                     for (String varName : resultSet.getResultVars()) {
                         if (solution.get(varName) != null) {
-                            result.put(varName, solution.get(varName).toString());
+                            org.apache.jena.rdf.model.RDFNode node = solution.get(varName);
+                            // Extract the actual value from RDFNode
+                            String value;
+                            if (node.isLiteral()) {
+                                // For literals, get the lexical form (the actual value)
+                                value = node.asLiteral().getLexicalForm();
+                            } else if (node.isURIResource()) {
+                                // For URIs, use the full URI
+                                value = node.asResource().getURI();
+                            } else {
+                                // For blank nodes or other types, use toString
+                                value = node.toString();
+                            }
+                            result.put(varName, value);
                         }
                     }
                     results.add(result);
@@ -84,57 +177,251 @@ public class SparqlInterface {
     
     /**
      * Queries for departures filtered by station
+     * Works with both GTFS static data and real-time data
      * @param stationName Station name filter
      * @return List of departure data
      */
     public List<Map<String, String>> queryDeparturesByStation(String stationName) {
         String query = String.format("""
             PREFIX transport: <http://transport.example.org/ontology#>
-            SELECT ?departure ?name ?type ?stopName ?direction ?plannedTime ?actualTime ?delay ?platform ?line
+            PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+            SELECT DISTINCT ?departure ?name ?type ?stopName ?direction ?plannedTime ?actualTime ?delay ?platform ?line ?latitude ?longitude
             WHERE {
-                ?departure a transport:TransportDeparture .
-                ?departure transport:hasStopName ?stopName .
-                ?departure transport:hasName ?name .
-                ?departure transport:hasType ?type .
-                OPTIONAL { ?departure transport:hasDirection ?direction }
-                OPTIONAL { ?departure transport:hasPlannedTime ?plannedTime }
-                OPTIONAL { ?departure transport:hasActualTime ?actualTime }
-                OPTIONAL { ?departure transport:hasDelay ?delay }
-                OPTIONAL { ?departure transport:hasPlatform ?platform }
-                OPTIONAL { ?departure transport:hasLine ?line }
+                {
+                    # Query departures (from stop_times or real-time)
+                    ?departure a transport:TransportDeparture .
+                    ?departure transport:hasStopName ?stopName .
+                    OPTIONAL { ?departure transport:hasName ?name }
+                    OPTIONAL { ?departure transport:hasType ?type }
+                    OPTIONAL { ?departure transport:hasDirection ?direction }
+                    OPTIONAL { ?departure transport:hasPlannedTime ?plannedTime }
+                    OPTIONAL { ?departure transport:hasActualTime ?actualTime }
+                    OPTIONAL { ?departure transport:hasDelay ?delay }
+                    OPTIONAL { ?departure transport:hasPlatform ?platform }
+                    OPTIONAL { ?departure transport:hasLine ?line }
+                    FILTER (CONTAINS(LCASE(?stopName), LCASE("%s")))
+                }
+                UNION
+                {
+                    # Query stops directly (from GTFS static data)
+                    ?stop a transport:TransportStop .
+                    ?stop transport:hasStopName ?stopName .
+                    ?stop transport:hasStopId ?stopId .
+                    OPTIONAL { ?stop transport:hasLatitude ?latitude }
+                    OPTIONAL { ?stop transport:hasLongitude ?longitude }
+                    FILTER (CONTAINS(LCASE(?stopName), LCASE("%s")))
+                    BIND(?stopName AS ?name)
+                    BIND("stop" AS ?type)
+                }
+            }
+            ORDER BY ?plannedTime ?stopName
+            LIMIT 500
+            """, stationName, stationName);
+        
+        return query(query);
+    }
+    
+    /**
+     * Queries for all departures and stops
+     * Works with GTFS static data
+     * @return List of all departure/stop data
+     */
+    public List<Map<String, String>> queryAllDepartures() {
+        String query = """
+            PREFIX transport: <http://transport.example.org/ontology#>
+            PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+            SELECT DISTINCT ?departure ?name ?type ?stopName ?direction ?plannedTime ?actualTime ?delay ?platform ?line ?latitude ?longitude
+            WHERE {
+                {
+                    # Query departures
+                    ?departure a transport:TransportDeparture .
+                    OPTIONAL { ?departure transport:hasStopName ?stopName }
+                    OPTIONAL { ?departure transport:hasName ?name }
+                    OPTIONAL { ?departure transport:hasType ?type }
+                    OPTIONAL { ?departure transport:hasDirection ?direction }
+                    OPTIONAL { ?departure transport:hasPlannedTime ?plannedTime }
+                    OPTIONAL { ?departure transport:hasActualTime ?actualTime }
+                    OPTIONAL { ?departure transport:hasDelay ?delay }
+                    OPTIONAL { ?departure transport:hasPlatform ?platform }
+                    OPTIONAL { ?departure transport:hasLine ?line }
+                }
+                UNION
+                {
+                    # Query stops (from GTFS static data)
+                    ?stop a transport:TransportStop .
+                    OPTIONAL { ?stop transport:hasStopName ?stopName }
+                    OPTIONAL { ?stop transport:hasStopId ?stopId }
+                    OPTIONAL { ?stop transport:hasLatitude ?latitude }
+                    OPTIONAL { ?stop transport:hasLongitude ?longitude }
+                    BIND(?stopName AS ?name)
+                    BIND("stop" AS ?type)
+                }
+            }
+            ORDER BY ?stopName
+            LIMIT 500
+            """;
+        
+        return query(query);
+    }
+    
+    /**
+     * Comprehensive query for GTFS data by station (departures and stops)
+     * @param stationName Station name filter
+     * @return List of transport data
+     */
+    public List<Map<String, String>> queryGtfsDataByStation(String stationName) {
+        String query = String.format("""
+            PREFIX transport: <http://transport.example.org/ontology#>
+            SELECT DISTINCT ?stop ?stopName ?stopId ?latitude ?longitude ?line ?type ?name ?plannedTime ?actualTime
+            WHERE {
+                {
+                    ?stop a transport:TransportStop .
+                    ?stop transport:hasStopName ?stopName .
+                    ?stop transport:hasStopId ?stopId .
+                    OPTIONAL { ?stop transport:hasLatitude ?latitude }
+                    OPTIONAL { ?stop transport:hasLongitude ?longitude }
+                    FILTER (CONTAINS(LCASE(?stopName), LCASE("%s")))
+                }
+                UNION
+                {
+                    ?departure a transport:TransportDeparture .
+                    ?departure transport:hasStopName ?stopName .
+                    ?departure transport:hasStopId ?stopId .
+                    OPTIONAL { ?departure transport:hasLine ?line }
+                    OPTIONAL { ?departure transport:hasType ?type }
+                    OPTIONAL { ?departure transport:hasName ?name }
+                    OPTIONAL { ?departure transport:hasPlannedTime ?plannedTime }
+                    OPTIONAL { ?departure transport:hasActualTime ?actualTime }
+                    OPTIONAL { ?departure transport:hasLatitude ?latitude }
+                    OPTIONAL { ?departure transport:hasLongitude ?longitude }
+                    FILTER (CONTAINS(LCASE(?stopName), LCASE("%s")))
+                }
+            }
+            LIMIT 200
+            """, stationName, stationName);
+        
+        return query(query);
+    }
+    
+    /**
+     * Queries for stops by name (GTFS static data)
+     * @param stationName Station name filter
+     * @return List of stops
+     */
+    public List<Map<String, String>> queryStopsByStation(String stationName) {
+        String query = String.format("""
+            PREFIX transport: <http://transport.example.org/ontology#>
+            SELECT ?stop ?stopName ?stopId ?latitude ?longitude
+            WHERE {
+                ?stop a transport:TransportStop .
+                ?stop transport:hasStopName ?stopName .
+                ?stop transport:hasStopId ?stopId .
+                OPTIONAL { ?stop transport:hasLatitude ?latitude }
+                OPTIONAL { ?stop transport:hasLongitude ?longitude }
                 FILTER (CONTAINS(LCASE(?stopName), LCASE("%s")))
             }
-            ORDER BY ?plannedTime
+            ORDER BY ?stopName
+            LIMIT 100
             """, stationName);
         
         return query(query);
     }
     
     /**
-     * Queries for all departures
-     * @return List of all departure data
+     * Queries station names for autocomplete suggestions
+     * Returns distinct station names matching the query
+     * @param query Partial station name
+     * @return List of station name suggestions
      */
-    public List<Map<String, String>> queryAllDepartures() {
-        String query = """
+    public List<Map<String, String>> queryStationSuggestions(String query) {
+        String sparqlQuery = String.format("""
             PREFIX transport: <http://transport.example.org/ontology#>
-            SELECT ?departure ?name ?type ?stopName ?direction ?plannedTime ?actualTime ?delay ?platform ?line
+            SELECT DISTINCT ?stopName ?stopId ?latitude ?longitude
             WHERE {
-                ?departure a transport:TransportDeparture .
-                ?departure transport:hasStopName ?stopName .
-                ?departure transport:hasName ?name .
-                ?departure transport:hasType ?type .
-                OPTIONAL { ?departure transport:hasDirection ?direction }
-                OPTIONAL { ?departure transport:hasPlannedTime ?plannedTime }
-                OPTIONAL { ?departure transport:hasActualTime ?actualTime }
-                OPTIONAL { ?departure transport:hasDelay ?delay }
-                OPTIONAL { ?departure transport:hasPlatform ?platform }
-                OPTIONAL { ?departure transport:hasLine ?line }
+                ?stop a transport:TransportStop .
+                ?stop transport:hasStopName ?stopName .
+                ?stop transport:hasStopId ?stopId .
+                OPTIONAL { ?stop transport:hasLatitude ?latitude }
+                OPTIONAL { ?stop transport:hasLongitude ?longitude }
+                FILTER (CONTAINS(LCASE(?stopName), LCASE("%s")))
+            }
+            ORDER BY ?stopName
+            LIMIT 20
+            """, query);
+        
+        return query(sparqlQuery);
+    }
+    
+    /**
+     * Queries departures for a specific station (for the departures panel)
+     * Uses TransportDeparture data from GTFS static data (stop_times)
+     * @param stationName Exact station name
+     * @return List of departures with platform, direction, time
+     */
+    public List<Map<String, String>> queryDeparturesForStation(String stationName) {
+        String query = String.format("""
+            PREFIX transport: <http://transport.example.org/ontology#>
+            PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+            SELECT DISTINCT ?departure ?stopId ?stopName ?plannedTime ?actualTime ?tripId ?routeId ?line ?type ?direction
+            WHERE {
+                {
+                    # Query departures (from stop_times)
+                    ?departure a transport:TransportDeparture .
+                    ?departure transport:hasStopId ?stopId .
+                    OPTIONAL { ?departure transport:hasPlannedTime ?plannedTime }
+                    OPTIONAL { ?departure transport:hasActualTime ?actualTime }
+                    
+                    # Get stop info
+                    ?stop a transport:TransportStop .
+                    ?stop transport:hasStopId ?stopId .
+                    ?stop transport:hasStopName ?stopName .
+                    FILTER (CONTAINS(LCASE(?stopName), LCASE("%s")))
+                    
+                    # Get trip info from departure
+                    ?departure transport:hasLine ?tripResource .
+                    BIND(REPLACE(STR(?tripResource), ".*/trip/", "") AS ?tripId)
+                    
+                    # Try to get route from trip
+                    OPTIONAL {
+                        ?trip a transport:TransportTrip .
+                        ?trip transport:hasTripId ?tripId .
+                        OPTIONAL { ?trip transport:hasRouteId ?routeId }
+                        OPTIONAL { ?trip transport:hasDirection ?direction }
+                    }
+                    
+                    # Get route info
+                    OPTIONAL {
+                        ?route a transport:TransportRoute .
+                        ?route transport:hasRouteId ?routeId .
+                        OPTIONAL { ?route transport:hasRouteShortName ?line }
+                        OPTIONAL { ?route transport:hasRouteType ?type }
+                    }
+                }
             }
             ORDER BY ?plannedTime
-            LIMIT 100
-            """;
+            LIMIT 50
+            """, stationName);
         
         return query(query);
+    }
+    
+    /**
+     * Helper method to clean RDF literal values
+     */
+    private String cleanRdfValue(String value) {
+        if (value == null || value.isEmpty()) {
+            return null;
+        }
+        
+        // Remove RDF literal formatting
+        if (value.startsWith("\"") && value.contains("\"")) {
+            int endQuote = value.indexOf("\"", 1);
+            if (endQuote > 0) {
+                value = value.substring(1, endQuote);
+            }
+        }
+        
+        return value.trim().isEmpty() ? null : value.trim();
     }
     
     /**
@@ -153,10 +440,46 @@ public class SparqlInterface {
     
     /**
      * Converts a model to a string representation for SPARQL INSERT
+     * Uses proper RDF serialization to Turtle format
      */
     private String modelToString(Model model) {
-        // This is a simplified version - in production, use proper serialization
-        return model.toString();
+        try {
+            java.io.StringWriter writer = new java.io.StringWriter();
+            model.write(writer, "TURTLE");
+            String turtle = writer.toString();
+            
+            // Remove prefixes and convert to SPARQL INSERT DATA format
+            // Extract only the triples (everything after the prefixes)
+            String[] lines = turtle.split("\n");
+            StringBuilder triples = new StringBuilder();
+            boolean inTriples = false;
+            
+            for (String line : lines) {
+                line = line.trim();
+                if (line.isEmpty() || line.startsWith("@prefix") || line.startsWith("#")) {
+                    continue;
+                }
+                if (!inTriples && !line.isEmpty()) {
+                    inTriples = true;
+                }
+                if (inTriples && !line.isEmpty()) {
+                    triples.append(line).append(" ");
+                }
+            }
+            
+            return triples.toString().trim();
+        } catch (Exception e) {
+            System.err.println("Error converting model to string: " + e.getMessage());
+            // Fallback: use RDF/XML serialization
+            try {
+                java.io.StringWriter writer = new java.io.StringWriter();
+                model.write(writer, "RDF/XML");
+                return writer.toString();
+            } catch (Exception e2) {
+                System.err.println("Fallback serialization also failed: " + e2.getMessage());
+                return "";
+            }
+        }
     }
     
     /**

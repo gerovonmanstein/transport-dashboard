@@ -79,6 +79,73 @@ public class ApiConnector {
     }
     
     /**
+     * Fetches GTFS real-time data (vehicle positions, trip updates, alerts)
+     * @param feedType Type of GTFS-RT feed: "vehicle_positions", "trip_updates", or "alerts"
+     * @param region Region identifier (e.g., "bavaria", "baden-wuerttemberg")
+     * @return Raw response (JSON or Protocol Buffer)
+     * @throws IOException if the request fails
+     */
+    public String fetchGtfsRealtime(String feedType, String region) throws IOException, ParseException {
+        // GTFS.de typically provides endpoints like:
+        // /api/v1/{region}/gtfs-rt/{feedType}
+        String endpoint = String.format("/api/v1/%s/gtfs-rt/%s", region, feedType);
+        HttpGet request = new HttpGet(apiBaseUrl + endpoint);
+        
+        // GTFS-RT can be Protocol Buffers or JSON
+        request.setHeader("Accept", "application/x-protobuf, application/json");
+        if (apiKey != null && !apiKey.isEmpty()) {
+            request.setHeader("Authorization", "Bearer " + apiKey);
+        }
+        
+        try (CloseableHttpResponse response = httpClient.execute(request)) {
+            HttpEntity entity = response.getEntity();
+            if (entity != null) {
+                return EntityUtils.toString(entity, StandardCharsets.UTF_8);
+            } else {
+                throw new IOException("Empty response from GTFS API");
+            }
+        }
+    }
+    
+    /**
+     * Fetches GTFS static data (stops, routes, trips)
+     * @param dataType Type of static data: "stops", "routes", "trips", "stop_times"
+     * @param region Region identifier
+     * @return CSV or JSON response
+     * @throws IOException if the request fails
+     */
+    public String fetchGtfsStatic(String dataType, String region) throws IOException, ParseException {
+        String endpoint = String.format("/api/v1/%s/gtfs/%s", region, dataType);
+        HttpGet request = new HttpGet(apiBaseUrl + endpoint);
+        
+        request.setHeader("Accept", "text/csv, application/json");
+        if (apiKey != null && !apiKey.isEmpty()) {
+            request.setHeader("Authorization", "Bearer " + apiKey);
+        }
+        
+        try (CloseableHttpResponse response = httpClient.execute(request)) {
+            HttpEntity entity = response.getEntity();
+            if (entity != null) {
+                return EntityUtils.toString(entity, StandardCharsets.UTF_8);
+            } else {
+                throw new IOException("Empty response from GTFS API");
+            }
+        }
+    }
+    
+    /**
+     * Fetches departure information for a stop using GTFS data
+     * @param stopId GTFS stop ID
+     * @param region Region identifier
+     * @return JSON response with departure information
+     * @throws IOException if the request fails
+     */
+    public String fetchGtfsDepartures(String stopId, String region) throws IOException, ParseException {
+        String endpoint = String.format("/api/v1/%s/departures/%s", region, stopId);
+        return fetchData(endpoint);
+    }
+    
+    /**
      * Closes the HTTP client
      */
     public void close() throws IOException {

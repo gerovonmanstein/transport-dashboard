@@ -41,11 +41,33 @@ public class DataProcessor {
                     }
                 }
             } else if (rootNode.has("departures")) {
-                // Alternative API format
+                // Alternative API format or GTFS format
                 JsonNode departures = rootNode.get("departures");
                 if (departures.isArray()) {
                     for (JsonNode departure : departures) {
                         processedData.add(processDeparture(departure));
+                    }
+                }
+            } else if (rootNode.has("data") && rootNode.get("data").has("departures")) {
+                // GTFS.de nested format
+                JsonNode departures = rootNode.get("data").get("departures");
+                if (departures.isArray()) {
+                    for (JsonNode departure : departures) {
+                        processedData.add(processGtfsDeparture(departure));
+                    }
+                }
+            } else if (rootNode.has("entity")) {
+                // GTFS-RT format (vehicle positions, trip updates)
+                JsonNode entities = rootNode.get("entity");
+                if (entities.isArray()) {
+                    for (JsonNode entity : entities) {
+                        if (entity.has("vehicle")) {
+                            processedData.add(processGtfsVehicle(entity.get("vehicle")));
+                        } else if (entity.has("tripUpdate")) {
+                            processedData.add(processGtfsTripUpdate(entity.get("tripUpdate")));
+                        } else if (entity.has("alert")) {
+                            processedData.add(processGtfsAlert(entity.get("alert")));
+                        }
                     }
                 }
             } else if (rootNode.isArray()) {
@@ -160,6 +182,115 @@ public class DataProcessor {
             return node.get(field).asDouble();
         }
         return null;
+    }
+    
+    /**
+     * Processes a GTFS departure entry
+     * @param departureNode JSON node representing a GTFS departure
+     * @return Map with cleaned departure data
+     */
+    private Map<String, Object> processGtfsDeparture(JsonNode departureNode) {
+        Map<String, Object> departure = new HashMap<>();
+        
+        // GTFS departure format
+        departure.put("stopId", getTextValue(departureNode, "stop_id"));
+        departure.put("stopName", getTextValue(departureNode, "stop_name"));
+        departure.put("line", getTextValue(departureNode, "route_short_name"));
+        departure.put("direction", getTextValue(departureNode, "trip_headsign"));
+        departure.put("type", getTextValue(departureNode, "route_type")); // 0=tram, 1=subway, 3=bus, etc.
+        departure.put("plannedTime", getTextValue(departureNode, "departure_time"));
+        departure.put("actualTime", getTextValue(departureNode, "arrival_time"));
+        departure.put("delay", getIntValue(departureNode, "delay"));
+        departure.put("platform", getTextValue(departureNode, "platform_code"));
+        departure.put("latitude", getDoubleValue(departureNode, "stop_lat"));
+        departure.put("longitude", getDoubleValue(departureNode, "stop_lon"));
+        departure.put("name", getTextValue(departureNode, "route_long_name"));
+        
+        return departure;
+    }
+    
+    /**
+     * Processes a GTFS vehicle position
+     * @param vehicleNode JSON node representing a GTFS vehicle position
+     * @return Map with vehicle position data
+     */
+    private Map<String, Object> processGtfsVehicle(JsonNode vehicleNode) {
+        Map<String, Object> vehicle = new HashMap<>();
+        
+        if (vehicleNode.has("position")) {
+            JsonNode position = vehicleNode.get("position");
+            vehicle.put("latitude", getDoubleValue(position, "latitude"));
+            vehicle.put("longitude", getDoubleValue(position, "longitude"));
+        }
+        
+        if (vehicleNode.has("trip")) {
+            JsonNode trip = vehicleNode.get("trip");
+            vehicle.put("line", getTextValue(trip, "route_id"));
+            vehicle.put("direction", getTextValue(trip, "trip_id"));
+        }
+        
+        vehicle.put("type", "vehicle_position");
+        vehicle.put("timestamp", getTextValue(vehicleNode, "timestamp"));
+        
+        return vehicle;
+    }
+    
+    /**
+     * Processes a GTFS trip update
+     * @param tripUpdateNode JSON node representing a GTFS trip update
+     * @return Map with trip update data
+     */
+    private Map<String, Object> processGtfsTripUpdate(JsonNode tripUpdateNode) {
+        Map<String, Object> update = new HashMap<>();
+        
+        if (tripUpdateNode.has("trip")) {
+            JsonNode trip = tripUpdateNode.get("trip");
+            update.put("line", getTextValue(trip, "route_id"));
+            update.put("direction", getTextValue(trip, "trip_id"));
+        }
+        
+        if (tripUpdateNode.has("stopTimeUpdate") && tripUpdateNode.get("stopTimeUpdate").isArray()) {
+            JsonNode stopUpdates = tripUpdateNode.get("stopTimeUpdate");
+            if (stopUpdates.size() > 0) {
+                JsonNode firstStop = stopUpdates.get(0);
+                update.put("stopId", getTextValue(firstStop, "stop_id"));
+                update.put("delay", getIntValue(firstStop, "departure") != null ? 
+                    getIntValue(firstStop, "departure") : getIntValue(firstStop, "arrival"));
+            }
+        }
+        
+        update.put("type", "trip_update");
+        
+        return update;
+    }
+    
+    /**
+     * Processes a GTFS alert
+     * @param alertNode JSON node representing a GTFS alert
+     * @return Map with alert data
+     */
+    private Map<String, Object> processGtfsAlert(JsonNode alertNode) {
+        Map<String, Object> alert = new HashMap<>();
+        
+        if (alertNode.has("headerText")) {
+            JsonNode headerText = alertNode.get("headerText");
+            if (headerText.has("translation") && headerText.get("translation").isArray()) {
+                JsonNode translation = headerText.get("translation").get(0);
+                alert.put("name", getTextValue(translation, "text"));
+            }
+        }
+        
+        if (alertNode.has("descriptionText")) {
+            JsonNode descText = alertNode.get("descriptionText");
+            if (descText.has("translation") && descText.get("translation").isArray()) {
+                JsonNode translation = descText.get("translation").get(0);
+                alert.put("description", getTextValue(translation, "text"));
+            }
+        }
+        
+        alert.put("type", "alert");
+        
+        return alert;
     }
 }
 
