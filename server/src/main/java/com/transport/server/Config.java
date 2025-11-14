@@ -25,6 +25,7 @@ public class Config {
     
     // GTFS Realtime Feed URLs
     public static final String GTFS_RT_FREE_FEED_URL = "https://realtime.gtfs.de/realtime-free.pb";
+    public static final String GTFS_RT_LOCAL_FILE = "./data/realtime/realtime-free.pb";
     public static final long GTFS_RT_UPDATE_INTERVAL_MS = 10000; // 10 seconds (matches feed update frequency)
     
     // GTFS Static Feed URLs (free feeds from gtfs.de)

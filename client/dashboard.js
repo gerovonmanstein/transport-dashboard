@@ -12,10 +12,14 @@ let realtimeUpdateInterval = null;
 
 // Initialize the dashboard when page loads
 document.addEventListener('DOMContentLoaded', () => {
+    // Lock input fields immediately until first status check completes
+    updateInputFieldsState(false);
+    
     initializeMap();
     setupEventListeners();
     setupAutocomplete();
-    checkServerHealth();
+    checkServerHealth(); // Check immediately
+    setInterval(checkServerHealth, 3000); // Check every 3 seconds
     startRealtimeUpdates();
 });
 
@@ -39,46 +43,193 @@ function setupAutocomplete() {
     const stationInput = document.getElementById('station-filter');
     const dropdown = document.getElementById('autocomplete-dropdown');
     
+    if (!stationInput || !dropdown) {
+        console.error('Autocomplete elements not found!');
+        return;
+    }
+    
+    // Trigger autocomplete on EVERY character change (no debounce for instant response)
     stationInput.addEventListener('input', (e) => {
         const query = e.target.value.trim();
         
-        if (query.length < 2) {
+        // Cancel any pending request
+        if (autocompleteTimeout) {
+            clearTimeout(autocompleteTimeout);
+            autocompleteTimeout = null;
+        }
+        
+        // Reset selection index when typing
+        selectedAutocompleteIndex = -1;
+        
+        if (query.length < 1) {
             dropdown.classList.remove('show');
+            dropdown.innerHTML = '';
+            // Cancel any pending requests when clearing
+            if (activeRequestController) {
+                activeRequestController.abort();
+                activeRequestController = null;
+            }
+            if (loadingTimeoutId) {
+                clearTimeout(loadingTimeoutId);
+                loadingTimeoutId = null;
+            }
+            
+            // Clear countdown interval
+            const countdownIntervalId = dropdown.getAttribute('data-countdown-interval');
+            if (countdownIntervalId) {
+                clearInterval(parseInt(countdownIntervalId));
+                dropdown.removeAttribute('data-countdown-interval');
+            }
+            
             return;
         }
         
-        // Debounce autocomplete requests
-        clearTimeout(autocompleteTimeout);
-        autocompleteTimeout = setTimeout(() => {
-            fetchSuggestions(query);
-        }, 300);
+        // Show loading indicator immediately with spinner
+        // Use a unique identifier to track this loading state
+        const loadingId = Date.now();
+        const requestStartTime = Date.now();
+        dropdown.setAttribute('data-loading-id', loadingId);
+        dropdown.setAttribute('data-request-start', requestStartTime);
+        dropdown.innerHTML = '<div class="autocomplete-item text-gray-500 flex items-center gap-2 p-3" data-loading="true"><svg class="animate-spin h-4 w-4 text-indigo-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg><span>Loading...</span></div>';
+        dropdown.classList.add('show');
+        updateDropdownPosition();
+        
+        // Set up countdown timer and 5-second timeout
+        // This ensures the timeout always fires if the request hangs
+        if (loadingTimeoutId) {
+            clearTimeout(loadingTimeoutId);
+        }
+        
+        // Start countdown timer (updates every second)
+        let secondsElapsed = 0;
+        const countdownInterval = setInterval(() => {
+            secondsElapsed++;
+            const currentDropdown = document.getElementById('autocomplete-dropdown');
+            const currentLoadingId = currentDropdown ? currentDropdown.getAttribute('data-loading-id') : null;
+            
+            // Only update if this is still the active loading state
+            if (currentDropdown && currentDropdown.classList.contains('show') && 
+                currentLoadingId === String(loadingId)) {
+                const loadingElement = currentDropdown.querySelector('[data-loading="true"]');
+                if (loadingElement) {
+                    // Update the loading text with countdown
+                    const spinner = loadingElement.querySelector('svg');
+                    loadingElement.innerHTML = `${spinner.outerHTML} <span>Loading... (${secondsElapsed}s)</span>`;
+                } else {
+                    // Loading finished, stop countdown
+                    clearInterval(countdownInterval);
+                }
+            } else {
+                // Different request active, stop countdown
+                clearInterval(countdownInterval);
+            }
+        }, 1000);
+        
+        // Store interval ID for cleanup
+        dropdown.setAttribute('data-countdown-interval', countdownInterval);
+        
+        // Set up 5-second timeout to show error
+        loadingTimeoutId = setTimeout(() => {
+            clearInterval(countdownInterval);
+            const currentDropdown = document.getElementById('autocomplete-dropdown');
+            const currentLoadingId = currentDropdown ? currentDropdown.getAttribute('data-loading-id') : null;
+            
+            // Only show error if this is still the active loading state
+            if (currentDropdown && currentDropdown.classList.contains('show') && 
+                currentLoadingId === String(loadingId)) {
+                const hasLoading = currentDropdown.querySelector('[data-loading="true"]');
+                if (hasLoading) {
+                    // Show concise error message explaining why it's stuck
+                    const errorMessage = '⚠️ Request timed out (5s). Server did not respond. Possible causes: server overload, network issues, or slow SPARQL query. Please try again.';
+                    
+                    currentDropdown.innerHTML = `<div class="autocomplete-item text-red-600 font-semibold p-3 border-2 border-red-300 rounded bg-red-50">${errorMessage}</div>`;
+                    currentDropdown.removeAttribute('data-loading-id');
+                    currentDropdown.removeAttribute('data-request-start');
+                    currentDropdown.removeAttribute('data-countdown-interval');
+                    console.warn('Autocomplete loading exceeded 5 seconds for query:', query);
+                }
+            }
+            loadingTimeoutId = null;
+        }, 5000);
+        
+        // Fetch immediately (no debounce - instant search on every keystroke)
+        fetchSuggestions(query);
     });
     
+    // Handle keyboard navigation and selection
     stationInput.addEventListener('keydown', (e) => {
         const items = dropdown.querySelectorAll('.autocomplete-item');
         
         if (e.key === 'ArrowDown') {
             e.preventDefault();
+            if (items.length > 0) {
             selectedAutocompleteIndex = Math.min(selectedAutocompleteIndex + 1, items.length - 1);
             updateAutocompleteSelection(items);
+                // Scroll selected item into view
+                if (items[selectedAutocompleteIndex]) {
+                    items[selectedAutocompleteIndex].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                }
+            }
         } else if (e.key === 'ArrowUp') {
             e.preventDefault();
             selectedAutocompleteIndex = Math.max(selectedAutocompleteIndex - 1, -1);
             updateAutocompleteSelection(items);
-        } else if (e.key === 'Enter' && selectedAutocompleteIndex >= 0) {
+            // Scroll selected item into view
+            if (selectedAutocompleteIndex >= 0 && items[selectedAutocompleteIndex]) {
+                items[selectedAutocompleteIndex].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            }
+        } else if (e.key === 'Enter') {
             e.preventDefault();
-            if (items[selectedAutocompleteIndex]) {
-                items[selectedAutocompleteIndex].click();
+            // If dropdown is open and has items, select the highlighted one or first one
+            if (dropdown.classList.contains('show') && items.length > 0) {
+                const indexToSelect = selectedAutocompleteIndex >= 0 ? selectedAutocompleteIndex : 0;
+                if (items[indexToSelect]) {
+                    items[indexToSelect].click();
+                }
             }
         } else if (e.key === 'Escape') {
             dropdown.classList.remove('show');
+            selectedAutocompleteIndex = -1;
+        } else if (e.key === 'Tab') {
+            // Allow tab to select if something is highlighted
+            if (selectedAutocompleteIndex >= 0 && items[selectedAutocompleteIndex]) {
+                e.preventDefault();
+                items[selectedAutocompleteIndex].click();
+            }
         }
     });
     
-    // Close dropdown when clicking outside
+    // Focus event - show suggestions if there's text
+    stationInput.addEventListener('focus', (e) => {
+        const query = e.target.value.trim();
+        if (query.length >= 1) {
+            updateDropdownPosition();
+            // Always show dropdown when focused and has text
+            dropdown.classList.add('show');
+            if (dropdown.innerHTML === '' || dropdown.querySelector('[data-loading="true"]') === null) {
+                // Re-fetch suggestions if input has text and not already loading
+                fetchSuggestions(query);
+            }
+        } else {
+            // If empty, show placeholder message
+            dropdown.innerHTML = '<div class="autocomplete-item text-gray-500 p-3">Start typing a station name...</div>';
+            dropdown.classList.add('show');
+            updateDropdownPosition();
+        }
+    });
+    
+    // Update position on scroll/resize to keep dropdown aligned
+    window.addEventListener('scroll', updateDropdownPosition, true);
+    window.addEventListener('resize', updateDropdownPosition);
+    
+    // Close dropdown when clicking outside (but keep it open when typing)
     document.addEventListener('click', (e) => {
+        // Don't close if clicking on the input or dropdown
         if (!stationInput.contains(e.target) && !dropdown.contains(e.target)) {
-            dropdown.classList.remove('show');
+            // Only close if input is not focused and has no text
+            if (document.activeElement !== stationInput && stationInput.value.trim().length === 0) {
+                dropdown.classList.remove('show');
+            }
         }
     });
 }
@@ -86,14 +237,215 @@ function setupAutocomplete() {
 /**
  * Fetch autocomplete suggestions
  */
+// Cache for autocomplete results to avoid redundant requests
+const autocompleteCache = new Map();
+const CACHE_TTL = 60000; // 1 minute cache
+
+// Track active requests to cancel previous ones
+let activeRequestController = null;
+let loadingTimeoutId = null;
+
 async function fetchSuggestions(query) {
     try {
-        const response = await fetch(`${API_BASE_URL}/autocomplete?q=${encodeURIComponent(query)}`);
+        // Cancel any previous request
+        if (activeRequestController) {
+            activeRequestController.abort();
+        }
+        
+        // Clear any existing loading timeout
+        if (loadingTimeoutId) {
+            clearTimeout(loadingTimeoutId);
+            loadingTimeoutId = null;
+        }
+        
+        // Check cache first (instant response)
+        const cacheKey = query.toLowerCase().trim();
+        const cached = autocompleteCache.get(cacheKey);
+        if (cached && (Date.now() - cached.timestamp) < CACHE_TTL) {
+            console.log('Using cached suggestions for:', query);
+            displaySuggestions(cached.data);
+            return;
+        }
+        
+        console.log('Fetching autocomplete suggestions for:', query);
+        
+        // Note: Loading timeout is set in the input event handler
+        // This ensures it's always set before the request starts
+        
+        // Create new AbortController for this request
+        activeRequestController = new AbortController();
+        const controller = activeRequestController;
+        
+        // Strict 2 second timeout for the actual request
+        const requestTimeoutId = setTimeout(() => {
+            controller.abort();
+        }, 2000);
+        
+        const startTime = Date.now();
+        
+        // Make the fetch request
+        let response;
+        try {
+            response = await fetch(`${API_BASE_URL}/autocomplete?q=${encodeURIComponent(query)}&limit=15`, {
+                signal: controller.signal
+            });
+        } catch (fetchError) {
+            // Clear timeouts on fetch error
+            clearTimeout(requestTimeoutId);
+            if (loadingTimeoutId) {
+                clearTimeout(loadingTimeoutId);
+                loadingTimeoutId = null;
+            }
+            
+            // Clear countdown interval
+            const dropdownForError = document.getElementById('autocomplete-dropdown');
+            if (dropdownForError) {
+                const countdownIntervalId = dropdownForError.getAttribute('data-countdown-interval');
+                if (countdownIntervalId) {
+                    clearInterval(parseInt(countdownIntervalId));
+                    dropdownForError.removeAttribute('data-countdown-interval');
+                }
+            }
+            
+            throw fetchError; // Re-throw to be handled by outer catch
+        }
+        
+        // Clear timeouts on successful response
+        clearTimeout(requestTimeoutId);
+        if (loadingTimeoutId) {
+            clearTimeout(loadingTimeoutId);
+            loadingTimeoutId = null;
+        }
+        
+        // Clear countdown interval
+        const dropdown = document.getElementById('autocomplete-dropdown');
+        if (dropdown) {
+            const countdownIntervalId = dropdown.getAttribute('data-countdown-interval');
+            if (countdownIntervalId) {
+                clearInterval(parseInt(countdownIntervalId));
+                dropdown.removeAttribute('data-countdown-interval');
+            }
+        }
+        
+        const duration = Date.now() - startTime;
+        
+        if (!response.ok) {
+            console.error('Autocomplete request failed:', response.status, response.statusText);
+            const dropdown = document.getElementById('autocomplete-dropdown');
+            if (dropdown) {
+                dropdown.removeAttribute('data-loading-id');
+                dropdown.removeAttribute('data-request-start');
+                
+                // Clear countdown interval
+                const countdownIntervalId = dropdown.getAttribute('data-countdown-interval');
+                if (countdownIntervalId) {
+                    clearInterval(parseInt(countdownIntervalId));
+                    dropdown.removeAttribute('data-countdown-interval');
+                }
+                
+                let errorMessage = '';
+                if (response.status === 500) {
+                    errorMessage = '⚠️ Server error (500): Internal server error. Possible causes: SPARQL query error, database connection issue, or server configuration problem. Please try again.';
+                } else if (response.status === 404) {
+                    errorMessage = '⚠️ Not found (404): The autocomplete endpoint was not found. Please check server configuration.';
+                } else if (response.status === 503) {
+                    errorMessage = '⚠️ Service unavailable (503): The server is temporarily unavailable. Please try again in a moment.';
+                } else {
+                    errorMessage = `⚠️ Server error (${response.status}): ${response.statusText}. Please try again.`;
+                }
+                
+                dropdown.innerHTML = `<div class="autocomplete-item text-red-600 font-semibold p-3 border-2 border-red-300 rounded bg-red-50">${errorMessage}</div>`;
+                dropdown.classList.add('show'); // Keep it visible
+            }
+            activeRequestController = null;
+            return;
+        }
+        
         const suggestions = await response.json();
+        console.log(`Received ${suggestions.length} suggestions in ${duration}ms`);
+        
+        // Only update if this is still the active request
+        if (controller.signal.aborted) {
+            console.log('Request was cancelled, ignoring results');
+            return;
+        }
+        
+        // Cache the results
+        autocompleteCache.set(cacheKey, {
+            data: suggestions,
+            timestamp: Date.now()
+        });
+        
+        // Clean old cache entries (keep only last 200 for better coverage)
+        if (autocompleteCache.size > 200) {
+            const entries = Array.from(autocompleteCache.entries());
+            entries.sort((a, b) => b[1].timestamp - a[1].timestamp);
+            autocompleteCache.clear();
+            entries.slice(0, 200).forEach(([key, value]) => autocompleteCache.set(key, value));
+        }
         
         displaySuggestions(suggestions);
+        activeRequestController = null;
     } catch (error) {
-        console.error('Error fetching suggestions:', error);
+        // Clear loading timeout
+        if (loadingTimeoutId) {
+            clearTimeout(loadingTimeoutId);
+            loadingTimeoutId = null;
+        }
+        
+        // Clear countdown interval
+        const dropdownForCleanup = document.getElementById('autocomplete-dropdown');
+        if (dropdownForCleanup) {
+            const countdownIntervalId = dropdownForCleanup.getAttribute('data-countdown-interval');
+            if (countdownIntervalId) {
+                clearInterval(parseInt(countdownIntervalId));
+                dropdownForCleanup.removeAttribute('data-countdown-interval');
+            }
+        }
+        
+        if (error.name === 'AbortError') {
+            console.log('Autocomplete request aborted (timeout or cancelled)');
+            // Keep dropdown open - don't hide it, just show that request was cancelled
+            // The next keystroke will trigger a new request
+            const dropdown = document.getElementById('autocomplete-dropdown');
+            if (dropdown) {
+                const hasLoading = dropdown.querySelector('[data-loading="true"]');
+                // Only update if still showing loading (user might have typed more)
+                if (hasLoading) {
+                    // Keep dropdown open but show a message that we're retrying
+                    // Actually, just keep loading - the next input event will handle it
+                    // Don't hide the dropdown - keep it visible
+                }
+            }
+        } else {
+            console.error('Error fetching suggestions:', error);
+            const dropdown = document.getElementById('autocomplete-dropdown');
+            if (dropdown) {
+                dropdown.removeAttribute('data-loading-id');
+                dropdown.removeAttribute('data-request-start');
+                
+                // Clear countdown interval
+                const countdownIntervalId = dropdown.getAttribute('data-countdown-interval');
+                if (countdownIntervalId) {
+                    clearInterval(parseInt(countdownIntervalId));
+                    dropdown.removeAttribute('data-countdown-interval');
+                }
+                
+                // Determine error type and show appropriate message
+                let errorMessage = '';
+                if (error.message && error.message.includes('fetch')) {
+                    errorMessage = '⚠️ Network error: Could not connect to server. Check: server running (http://localhost:8080), network connection, or CORS settings. Please try again.';
+                } else if (error.message && error.message.includes('timeout')) {
+                    errorMessage = '⚠️ Request timeout: Request took too long. Possible causes: server overload, slow SPARQL query, or network latency. Please try again.';
+                } else {
+                    errorMessage = `⚠️ Error loading suggestions: ${error.message || 'Unknown error'}. Please try again.`;
+                }
+                
+                dropdown.innerHTML = `<div class="autocomplete-item text-red-600 font-semibold p-3 border-2 border-red-300 rounded bg-red-50">${errorMessage}</div>`;
+                dropdown.classList.add('show'); // Keep it visible
+            }
+        }
+        activeRequestController = null;
     }
 }
 
@@ -102,38 +454,105 @@ async function fetchSuggestions(query) {
  */
 function displaySuggestions(suggestions) {
     const dropdown = document.getElementById('autocomplete-dropdown');
-    dropdown.innerHTML = '';
-    
-    if (suggestions.length === 0) {
-        dropdown.classList.remove('show');
+    if (!dropdown) {
+        console.error('Autocomplete dropdown element not found!');
         return;
     }
+    
+    // Clear any loading timeout when displaying results
+    if (loadingTimeoutId) {
+        clearTimeout(loadingTimeoutId);
+        loadingTimeoutId = null;
+    }
+    
+    // Clear loading state marker
+    dropdown.removeAttribute('data-loading-id');
+    dropdown.removeAttribute('data-request-start');
+    
+    // Clear countdown interval
+    const countdownIntervalId = dropdown.getAttribute('data-countdown-interval');
+    if (countdownIntervalId) {
+        clearInterval(parseInt(countdownIntervalId));
+        dropdown.removeAttribute('data-countdown-interval');
+    }
+    
+    dropdown.innerHTML = '';
+    
+    if (!suggestions || suggestions.length === 0) {
+        console.log('No suggestions to display');
+        dropdown.innerHTML = '<div class="autocomplete-item text-gray-500">No stations found</div>';
+        dropdown.classList.add('show');
+        return;
+    }
+    
+    console.log('Displaying', suggestions.length, 'suggestions');
     
     suggestions.forEach((suggestion, index) => {
         const item = document.createElement('div');
         item.className = 'autocomplete-item';
-        item.innerHTML = `
-            <div class="autocomplete-item-name">${escapeHtml(suggestion.name || '')}</div>
-            ${suggestion.stopId ? `<div class="autocomplete-item-id">ID: ${escapeHtml(suggestion.stopId)}</div>` : ''}
-        `;
+        item.setAttribute('data-index', index);
         
-        item.addEventListener('click', () => {
+        // Build the HTML content
+        let itemHTML = `<div class="autocomplete-item-name">${escapeHtml(suggestion.name || 'Unknown Station')}</div>`;
+        if (suggestion.stopId) {
+            itemHTML += `<div class="autocomplete-item-id">ID: ${escapeHtml(suggestion.stopId)}</div>`;
+        }
+        item.innerHTML = itemHTML;
+        
+        // Click to select
+        item.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            console.log('Station selected:', suggestion);
             selectStation(suggestion);
             dropdown.classList.remove('show');
             selectedAutocompleteIndex = -1;
         });
         
-        // Also allow selection on mouseenter for better UX
+        // Mouse enter to highlight
         item.addEventListener('mouseenter', () => {
             selectedAutocompleteIndex = index;
             updateAutocompleteSelection(dropdown.querySelectorAll('.autocomplete-item'));
+        });
+        
+        // Mouse leave to keep current selection
+        item.addEventListener('mouseleave', () => {
+            // Don't reset selection on mouse leave - keep keyboard navigation state
         });
         
         dropdown.appendChild(item);
     });
     
     dropdown.classList.add('show');
+    console.log('Dropdown shown with', suggestions.length, 'items');
     selectedAutocompleteIndex = -1;
+    
+    // Update dropdown position after displaying
+    updateDropdownPosition();
+}
+
+/**
+ * Update dropdown position to always be below the input field
+ */
+function updateDropdownPosition() {
+    const dropdown = document.getElementById('autocomplete-dropdown');
+    const stationInput = document.getElementById('station-filter');
+    
+    if (!dropdown || !stationInput) return;
+    
+    // The dropdown is already positioned relative to the autocomplete-container
+    // Just ensure it has the correct width
+    const container = stationInput.closest('.autocomplete-container');
+    if (container) {
+        const containerRect = container.getBoundingClientRect();
+        dropdown.style.width = containerRect.width + 'px';
+    } else {
+        const inputRect = stationInput.getBoundingClientRect();
+        dropdown.style.width = inputRect.width + 'px';
+    }
+    
+    // Ensure z-index is high enough
+    dropdown.style.zIndex = '1001';
 }
 
 /**
@@ -156,10 +575,33 @@ function updateAutocompleteSelection(items) {
 function selectStation(station) {
     selectedStation = station;
     
-    // Update header
-    document.getElementById('selected-station-name').textContent = station.name || 'Unknown Station';
-    document.getElementById('selected-station-info').textContent = 
-        station.stopId ? `Stop ID: ${station.stopId}` : 'Station selected';
+    // Close autocomplete dropdown immediately
+    const dropdown = document.getElementById('autocomplete-dropdown');
+    if (dropdown) {
+        dropdown.classList.remove('show');
+        dropdown.innerHTML = '';
+    }
+    
+    // Cancel any pending autocomplete requests
+    if (activeRequestController) {
+        activeRequestController.abort();
+        activeRequestController = null;
+    }
+    if (loadingTimeoutId) {
+        clearTimeout(loadingTimeoutId);
+        loadingTimeoutId = null;
+    }
+    
+    // Update top bar with station name
+    const stationNameElement = document.getElementById('selected-station-name');
+    if (stationNameElement) {
+        stationNameElement.textContent = station.name || 'Select a Station';
+        // Add animation
+        stationNameElement.style.animation = 'none';
+        setTimeout(() => {
+            stationNameElement.style.animation = 'pulse 0.3s ease-in-out';
+        }, 10);
+    }
     
     // Set input value
     document.getElementById('station-filter').value = station.name;
@@ -195,31 +637,55 @@ function selectStation(station) {
  * Now handles multiple stations with the same name (e.g., München HBF variations)
  */
 async function loadDepartures(stationName) {
+    const TIMEOUT_MS = 10000; // 10 seconds timeout
+    
     try {
         updateStatus('loading', 'Loading departures...');
         
-        // Get static departures - API now handles fuzzy matching for station name variations
-        const response = await fetch(`${API_BASE_URL}/departures?station=${encodeURIComponent(stationName)}`);
+        // Create timeout promise
+        const timeoutPromise = new Promise((_, reject) => {
+            setTimeout(() => reject(new Error('Request timeout')), TIMEOUT_MS);
+        });
+        
+        // Get static departures with timeout
+        const departuresPromise = fetch(`${API_BASE_URL}/departures?station=${encodeURIComponent(stationName)}`);
+        const response = await Promise.race([departuresPromise, timeoutPromise]);
+        
+        if (!response.ok) {
+            throw new Error(`Server error: ${response.status} ${response.statusText}`);
+        }
+        
         const departures = await response.json();
         
-        // Get real-time trip updates
+        // Get real-time trip updates (with timeout, but don't fail if it times out)
+        let realtimeData = null;
         try {
-            const realtimeResponse = await fetch(`${API_BASE_URL}/realtime/data`);
-            const realtimeData = await realtimeResponse.json();
+            const realtimePromise = fetch(`${API_BASE_URL}/realtime/data`);
+            const realtimeResponse = await Promise.race([
+                realtimePromise,
+                new Promise((_, reject) => setTimeout(() => reject(new Error('Realtime timeout')), 5000))
+            ]);
             
-            // Merge real-time data with static departures
+            if (realtimeResponse.ok) {
+                realtimeData = await realtimeResponse.json();
+            }
+        } catch (error) {
+            console.warn('Real-time data not available:', error.message);
+            // Continue with static data only
+        }
+        
+        // Merge real-time data with static departures if available
+        if (realtimeData) {
             const enrichedDepartures = enrichDeparturesWithRealtime(departures, realtimeData);
             renderDepartures(enrichedDepartures);
             
-            // Show count of unique stations if multiple matches
             const uniqueStations = new Set(enrichedDepartures.map(d => d.stopName || stationName));
             if (uniqueStations.size > 1) {
                 updateStatus('ready', `${enrichedDepartures.length} departures from ${uniqueStations.size} stations`);
             } else {
                 updateStatus('ready', `${enrichedDepartures.length} departures (with real-time data)`);
             }
-        } catch (error) {
-            console.warn('Real-time data not available, using static data:', error);
+        } else {
             renderDepartures(departures);
             const uniqueStations = new Set(departures.map(d => d.stopName || stationName));
             if (uniqueStations.size > 1) {
@@ -230,9 +696,9 @@ async function loadDepartures(stationName) {
         }
     } catch (error) {
         console.error('Error loading departures:', error);
-        updateStatus('error', 'Failed to load departures');
+        updateStatus('error', error.message.includes('timeout') ? 'Request timed out - no data available' : 'Failed to load departures');
         document.getElementById('departures-list').innerHTML = 
-            '<div class="no-data">Error loading departures</div>';
+            `<div class="text-center text-red-500 py-8">${error.message.includes('timeout') ? 'No departures data available. Please load GTFS data first.' : 'Error loading departures: ' + error.message}</div>`;
     }
 }
 
@@ -294,7 +760,7 @@ function renderDepartures(departures) {
     const list = document.getElementById('departures-list');
     
     if (!departures || departures.length === 0) {
-        list.innerHTML = '<div class="no-data">No departures found for this station</div>';
+        list.innerHTML = '<div class="text-center text-gray-500 py-8">No departures found for this station</div>';
         return;
     }
     
@@ -302,7 +768,6 @@ function renderDepartures(departures) {
     
     departures.forEach(departure => {
         const item = document.createElement('div');
-        item.className = 'departure-item';
         
         const line = departure.line || 'N/A';
         const type = departure.type || 'N/A';
@@ -316,38 +781,46 @@ function renderDepartures(departures) {
         
         // Format time
         const timeDisplay = formatTime(actualTime);
-        const delayClass = delaySeconds > 0 ? 'delayed' : delaySeconds < 0 ? 'early' : '';
+        const delayColor = delaySeconds > 0 ? 'text-red-600' : delaySeconds < 0 ? 'text-green-600' : 'text-gray-800';
         const delayText = delaySeconds > 0 ? `+${Math.floor(delaySeconds / 60)} min` : 
                          delaySeconds < 0 ? `${Math.floor(delaySeconds / 60)} min` : 'On time';
         
         // Status indicator
         let statusBadge = '';
         if (status === 'CANCELED' || status === 'SKIPPED') {
-            statusBadge = '<span style="color: #f44336; font-weight: bold;">CANCELED</span>';
+            statusBadge = '<span class="text-red-600 font-bold text-sm">CANCELED</span>';
         } else if (status === 'NO_DATA') {
-            statusBadge = '<span style="color: #ff9800;">NO DATA</span>';
+            statusBadge = '<span class="text-orange-500 text-sm">NO DATA</span>';
         }
         
         const transportEmoji = getTransportEmoji(type, line);
-        const transportColor = getTransportColor(type, line);
+        
+        item.className = 'p-4 mb-3 bg-white border-2 border-gray-200 rounded-lg hover:border-indigo-400 hover:shadow-md transition-all';
         
         item.innerHTML = `
-            <div class="departure-header">
-                <div class="departure-line">${transportEmoji} ${escapeHtml(line)}</div>
-                <div class="departure-type" style="background: ${getTransportColorHex(transportColor)}">${escapeHtml(type)}</div>
+            <div class="flex justify-between items-center mb-2">
+                <div class="flex items-center gap-2">
+                    <span class="text-xl">${transportEmoji}</span>
+                    <span class="text-lg font-bold text-indigo-600">${escapeHtml(line)}</span>
             </div>
-            <div class="departure-details">
-                <div class="departure-detail-item">
-                    <span class="departure-detail-label">To:</span>
-                    <span class="departure-detail-value">${escapeHtml(direction)}</span>
+                <span class="text-xs font-semibold text-gray-600 bg-gray-100 px-2 py-1 rounded">${escapeHtml(type)}</span>
                 </div>
-                <div class="departure-detail-item">
-                    <span class="departure-detail-label">Platform:</span>
-                    <div class="departure-platform">${escapeHtml(platform)}</div>
+            <div class="flex justify-between items-center mb-2">
+                <div class="flex-1">
+                    <div class="text-sm text-gray-600">
+                        <span class="font-medium">To:</span> ${escapeHtml(direction)}
                 </div>
             </div>
-            <div class="departure-time ${delayClass}">
-                ${timeDisplay} ${delaySeconds !== 0 ? `<span style="font-size: 0.9em;">(${delayText})</span>` : ''}
+                <div class="text-center ml-4">
+                    <div class="text-xs text-gray-500 mb-1">Platform</div>
+                    <div class="text-lg font-bold text-indigo-600 bg-indigo-50 px-3 py-1 rounded">${escapeHtml(platform)}</div>
+                </div>
+            </div>
+            <div class="flex items-center justify-between pt-2 border-t border-gray-100">
+                <div class="text-lg font-semibold ${delayColor}">
+                    ${timeDisplay}
+                    ${delaySeconds !== 0 ? `<span class="text-sm ml-2">(${delayText})</span>` : ''}
+                </div>
                 ${statusBadge}
             </div>
         `;
@@ -396,16 +869,200 @@ function setupEventListeners() {
             }
             // Otherwise apply filters
             if (!dropdown.classList.contains('show')) {
-                applyFilters();
+            applyFilters();
             }
         }
     });
 }
 
 /**
- * Check server health and update status
+ * Check all service statuses and update UI
  */
+let allServicesReady = false;
+let wasReadyBeforeCheck = false; // Track previous ready state
+
 async function checkServerHealth() {
+    // Remember previous ready state - don't disable if we were ready before
+    wasReadyBeforeCheck = allServicesReady;
+    
+    // Only disable fields if we weren't ready before (first check or service went down)
+    if (!wasReadyBeforeCheck) {
+        updateInputFieldsState(false);
+    }
+    
+    try {
+        const response = await fetch(`${API_BASE_URL}/status`);
+        if (!response.ok) {
+            throw new Error('Status check failed');
+        }
+        
+        const status = await response.json();
+        updateServiceStatus(status);
+        
+        // Check if all services are ready
+        const newReadyState = status.allServicesReady === true;
+        
+        // Only update fields if state actually changed
+        if (newReadyState !== allServicesReady) {
+            allServicesReady = newReadyState;
+            updateInputFieldsState(allServicesReady);
+        }
+        
+    } catch (error) {
+        console.error('Error checking service status:', error);
+        // Show error status
+        updateServiceStatusError();
+        
+        // Only disable if we were ready before (service went down)
+        if (allServicesReady) {
+            allServicesReady = false;
+            updateInputFieldsState(false);
+        }
+    }
+}
+
+/**
+ * Update service status display
+ */
+function updateServiceStatus(status) {
+    // Update Spring Boot Server status
+    const serverStatus = status.springBootServer;
+    const serverEl = document.getElementById('status-server');
+    if (serverEl) {
+        if (serverStatus.running && serverStatus.ready) {
+            serverEl.textContent = '✓ Running';
+            serverEl.className = 'px-2 py-1 rounded text-xs font-medium bg-green-100 text-green-700';
+        } else {
+            serverEl.textContent = '✗ Down';
+            serverEl.className = 'px-2 py-1 rounded text-xs font-medium bg-red-100 text-red-700';
+        }
+    }
+    
+    // Update Fuseki status
+    const fusekiStatus = status.fuseki;
+    const fusekiEl = document.getElementById('status-fuseki');
+    if (fusekiEl) {
+        if (fusekiStatus.running && fusekiStatus.ready) {
+            fusekiEl.textContent = '✓ Running';
+            fusekiEl.className = 'px-2 py-1 rounded text-xs font-medium bg-green-100 text-green-700';
+        } else {
+            fusekiEl.textContent = '✗ Down';
+            fusekiEl.className = 'px-2 py-1 rounded text-xs font-medium bg-red-100 text-red-700';
+        }
+    }
+    
+    // Update Station Index status
+    const indexStatus = status.stationIndex;
+    const indexEl = document.getElementById('status-index');
+    if (indexEl) {
+        if (indexStatus.loaded && indexStatus.ready) {
+            const count = indexStatus.stationCount || 0;
+            indexEl.textContent = `✓ Loaded (${count.toLocaleString()})`;
+            indexEl.className = 'px-2 py-1 rounded text-xs font-medium bg-green-100 text-green-700';
+        } else {
+            indexEl.textContent = '✗ Not Loaded';
+            indexEl.className = 'px-2 py-1 rounded text-xs font-medium bg-red-100 text-red-700';
+        }
+    }
+    
+    // Update overall status
+    const statusDot = document.getElementById('status-dot');
+    const statusText = document.getElementById('status-text');
+    
+    if (status.allServicesReady) {
+        if (statusDot) {
+            statusDot.className = 'w-3 h-3 rounded-full bg-green-500 animate-pulse';
+        }
+        if (statusText) {
+            statusText.textContent = 'All Services Ready';
+            statusText.className = 'text-sm font-medium text-green-600';
+        }
+    } else {
+        if (statusDot) {
+            statusDot.className = 'w-3 h-3 rounded-full bg-yellow-500 animate-pulse';
+        }
+        if (statusText) {
+            statusText.textContent = 'Services Starting...';
+            statusText.className = 'text-sm font-medium text-yellow-600';
+        }
+    }
+}
+
+/**
+ * Update service status display on error
+ */
+function updateServiceStatusError() {
+    const serverEl = document.getElementById('status-server');
+    const fusekiEl = document.getElementById('status-fuseki');
+    const indexEl = document.getElementById('status-index');
+    const statusDot = document.getElementById('status-dot');
+    const statusText = document.getElementById('status-text');
+    
+    if (serverEl) {
+        serverEl.textContent = '✗ Error';
+        serverEl.className = 'px-2 py-1 rounded text-xs font-medium bg-red-100 text-red-700';
+    }
+    if (fusekiEl) {
+        fusekiEl.textContent = '✗ Error';
+        fusekiEl.className = 'px-2 py-1 rounded text-xs font-medium bg-red-100 text-red-700';
+    }
+    if (indexEl) {
+        indexEl.textContent = '✗ Error';
+        indexEl.className = 'px-2 py-1 rounded text-xs font-medium bg-red-100 text-red-700';
+    }
+    if (statusDot) {
+        statusDot.className = 'w-3 h-3 rounded-full bg-red-500';
+    }
+    if (statusText) {
+        statusText.textContent = 'Connection Error';
+        statusText.className = 'text-sm font-medium text-red-600';
+    }
+}
+
+/**
+ * Enable/disable input fields based on service readiness
+ */
+function updateInputFieldsState(ready) {
+    const stationInput = document.getElementById('station-filter');
+    const transportTypeSelect = document.getElementById('transport-type-filter');
+    const timeRangeSelect = document.getElementById('time-range-filter');
+    const applyButton = document.getElementById('apply-filters');
+    const clearButton = document.getElementById('clear-filters');
+    
+    const fields = [stationInput, transportTypeSelect, timeRangeSelect, applyButton, clearButton];
+    
+    // Only lock fields if services are not ready
+    // Don't lock during status checks if services were already ready
+    const shouldLock = !ready;
+    
+    fields.forEach(field => {
+        if (field) {
+            if (!shouldLock && ready) {
+                field.disabled = false;
+                field.classList.remove('opacity-50', 'cursor-not-allowed');
+                field.classList.add('cursor-pointer');
+            } else {
+                field.disabled = true;
+                field.classList.add('opacity-50', 'cursor-not-allowed');
+                field.classList.remove('cursor-pointer');
+            }
+        }
+    });
+    
+    // Update placeholder to indicate status
+    if (stationInput) {
+        if (ready) {
+            stationInput.placeholder = 'Search station...';
+        } else {
+            stationInput.placeholder = 'Waiting for services...';
+        }
+    }
+}
+
+/**
+ * Check server health and update status (legacy function name kept for compatibility)
+ */
+async function checkServerHealthLegacy() {
     try {
         const response = await fetch(`${API_BASE_URL}/health`);
         if (response.ok) {
@@ -511,11 +1168,11 @@ function clearFilters() {
     
     selectedStation = null;
     document.getElementById('selected-station-name').textContent = 'Select a Station';
-    document.getElementById('selected-station-info').textContent = 'Start typing a station name to search';
+    // Top bar station name is already set in HTML
     
     clearMap();
     document.getElementById('departures-list').innerHTML = 
-        '<div class="no-data">Select a station to see departures</div>';
+            '<div class="text-center text-gray-500 py-8">Select a station to see departures</div>';
     updateStatus('ready', 'Filters cleared');
 }
 

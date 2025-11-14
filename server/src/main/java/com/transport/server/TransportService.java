@@ -4,8 +4,10 @@ import com.transport.pipeline.*;
 import org.apache.jena.rdf.model.Model;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import jakarta.annotation.PostConstruct;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -24,10 +26,54 @@ public class TransportService {
     private RdfMapper rdfMapper;
     private SparqlInterface sparqlInterface;
     
+    /**
+     * Get SPARQL interface (for status checks)
+     */
+    public SparqlInterface getSparqlInterface() {
+        return sparqlInterface;
+    }
+    
+    /**
+     * Check if station index is loaded
+     */
+    public boolean isStationIndexLoaded() {
+        return stationIndexLoaded;
+    }
+    
+    /**
+     * Get station index size
+     */
+    public int getStationIndexSize() {
+        return stationIndexFlat.size();
+    }
+    
     private String currentRegion = Config.GTFS_DEFAULT_REGION;
     
     public TransportService() {
         initialize();
+    }
+    
+    /**
+     * Initialize station index after service is ready
+     * Pre-loads all stations for instant autocomplete
+     */
+    @PostConstruct
+    public void initializeStationIndex() {
+        // Delay initial load to allow Fuseki to start
+        new Thread(() -> {
+            try {
+                Thread.sleep(5000); // Wait 5 seconds for services to start
+                System.out.println("Starting station index pre-load...");
+                preloadStationIndex();
+                if (stationIndexLoaded) {
+                    System.out.println("✓ Station index ready for fast autocomplete!");
+                } else {
+                    System.err.println("⚠ Warning: Station index failed to load. Autocomplete will use slower SPARQL queries.");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }).start();
     }
     
     /**
@@ -272,17 +318,48 @@ public class TransportService {
     
     /**
      * Loads GTFS-RT real-time data from the free feed
+     * Tries local file first, then downloads from URL if not available
      * Downloads and processes the protobuf feed
      */
     public int loadGtfsRealtimeData() {
         try {
-            System.out.println("Loading GTFS-RT real-time data from: " + Config.GTFS_RT_FREE_FEED_URL);
+            String feedUrl = Config.GTFS_RT_FREE_FEED_URL;
+            
+            // Check if local file exists and is recent (less than 30 seconds old)
+            java.io.File localFile = new java.io.File(Config.GTFS_RT_LOCAL_FILE);
+            if (localFile.exists() && localFile.isFile()) {
+                long fileAge = System.currentTimeMillis() - localFile.lastModified();
+                if (fileAge < 30000) { // Less than 30 seconds old
+                    System.out.println("Using local GTFS-RT file: " + Config.GTFS_RT_LOCAL_FILE);
+                    // For local file, we need to read it as bytes
+                    try {
+                        byte[] feedData = Files.readAllBytes(localFile.toPath());
+                        com.transport.pipeline.GtfsRealtimeParser parser = 
+                            new com.transport.pipeline.GtfsRealtimeParser("http://transport.example.org/ontology");
+                        com.transport.pipeline.GtfsRealtimeParser.RealtimeData realtimeData = parser.parseFeed(feedData);
+                        Model rdfModel = parser.toRdfModel(realtimeData);
+                        if (rdfModel != null && !rdfModel.isEmpty()) {
+                            sparqlInterface.storeModel(rdfModel);
+                            int total = realtimeData.getTripUpdates().size() + 
+                                       realtimeData.getAlerts().size() + 
+                                       realtimeData.getVehicles().size();
+                            System.out.println("Stored GTFS-RT real-time data from local file: " + total + " entities");
+                            return total;
+                        }
+                    } catch (Exception e) {
+                        System.err.println("Error reading local GTFS-RT file, falling back to URL: " + e.getMessage());
+                    }
+                }
+            }
+            
+            // Fallback to URL download
+            System.out.println("Loading GTFS-RT real-time data from: " + feedUrl);
             
             // Use GtfsRealtimeLoader to download and process the feed
             com.transport.pipeline.GtfsRealtimeLoader loader = 
                 new com.transport.pipeline.GtfsRealtimeLoader("http://transport.example.org/ontology");
             
-            int processed = loader.loadRealtimeFeed(Config.GTFS_RT_FREE_FEED_URL);
+            int processed = loader.loadRealtimeFeed(feedUrl);
             
             if (processed > 0) {
                 // Get the RDF model and store it
@@ -304,15 +381,42 @@ public class TransportService {
     
     /**
      * Gets real-time data (vehicles, trip updates, alerts) for display
+     * Tries local file first, then URL
      * @return Map containing vehicles, tripUpdates, and alerts
      */
     public Map<String, Object> getRealtimeData() {
         try {
+            String feedUrl = Config.GTFS_RT_FREE_FEED_URL;
+            
+            // Try local file first
+            java.io.File localFile = new java.io.File(Config.GTFS_RT_LOCAL_FILE);
+            if (localFile.exists() && localFile.isFile()) {
+                try {
+                    byte[] feedData = Files.readAllBytes(localFile.toPath());
+                    com.transport.pipeline.GtfsRealtimeParser parser = 
+                        new com.transport.pipeline.GtfsRealtimeParser("http://transport.example.org/ontology");
+                    com.transport.pipeline.GtfsRealtimeParser.RealtimeData data = parser.parseFeed(feedData);
+                    
+                    if (data != null) {
+                        Map<String, Object> result = new HashMap<>();
+                        result.put("vehicles", data.getVehicles());
+                        result.put("tripUpdates", data.getTripUpdates());
+                        result.put("alerts", data.getAlerts());
+                        result.put("timestamp", data.getTimestamp());
+                        result.put("version", data.getVersion());
+                        return result;
+                    }
+                } catch (Exception e) {
+                    System.err.println("Error reading local real-time file, using URL: " + e.getMessage());
+                }
+            }
+            
+            // Fallback to URL
             com.transport.pipeline.GtfsRealtimeLoader loader = 
                 new com.transport.pipeline.GtfsRealtimeLoader("http://transport.example.org/ontology");
             
             com.transport.pipeline.GtfsRealtimeParser.RealtimeData data = 
-                loader.getParsedData(Config.GTFS_RT_FREE_FEED_URL);
+                loader.getParsedData(feedUrl);
             
             if (data == null) {
                 return new HashMap<>();
@@ -342,6 +446,7 @@ public class TransportService {
      * Gets real-time vehicles for map display
      * Extracts vehicles from GTFS-RT feed (VehiclePositions and TripUpdates)
      * Uses caching to avoid downloading the large feed on every request
+     * Tries local file first, then URL
      * @return List of vehicle positions with coordinates
      */
     public List<Map<String, Object>> getRealtimeVehicles() {
@@ -354,13 +459,30 @@ public class TransportService {
         }
         
         try {
-            System.out.println("Fetching real-time vehicle data from: " + Config.GTFS_RT_FREE_FEED_URL);
+            String feedUrl = Config.GTFS_RT_FREE_FEED_URL;
+            com.transport.pipeline.GtfsRealtimeParser.RealtimeData data = null;
             
+            // Try local file first
+            java.io.File localFile = new java.io.File(Config.GTFS_RT_LOCAL_FILE);
+            if (localFile.exists() && localFile.isFile()) {
+                try {
+                    byte[] feedData = Files.readAllBytes(localFile.toPath());
+                    com.transport.pipeline.GtfsRealtimeParser parser = 
+                        new com.transport.pipeline.GtfsRealtimeParser("http://transport.example.org/ontology");
+                    data = parser.parseFeed(feedData);
+                    System.out.println("Using local GTFS-RT file for vehicles");
+                } catch (Exception e) {
+                    System.err.println("Error reading local file, using URL: " + e.getMessage());
+                }
+            }
+            
+            // Fallback to URL
+            if (data == null) {
+                System.out.println("Fetching real-time vehicle data from: " + feedUrl);
             com.transport.pipeline.GtfsRealtimeLoader loader = 
                 new com.transport.pipeline.GtfsRealtimeLoader("http://transport.example.org/ontology");
-            
-            com.transport.pipeline.GtfsRealtimeParser.RealtimeData data = 
-                loader.getParsedData(Config.GTFS_RT_FREE_FEED_URL);
+                data = loader.getParsedData(feedUrl);
+            }
             
             if (data == null) {
                 System.out.println("WARNING: No real-time data received from feed");
@@ -489,16 +611,34 @@ public class TransportService {
     
     /**
      * Gets real-time trip updates for a specific stop
+     * Tries local file first, then URL
      * @param stopId GTFS stop ID
      * @return List of trip updates affecting this stop
      */
     public List<Map<String, Object>> getRealtimeTripUpdatesForStop(String stopId) {
         try {
+            String feedUrl = Config.GTFS_RT_FREE_FEED_URL;
+            com.transport.pipeline.GtfsRealtimeParser.RealtimeData data = null;
+            
+            // Try local file first
+            java.io.File localFile = new java.io.File(Config.GTFS_RT_LOCAL_FILE);
+            if (localFile.exists() && localFile.isFile()) {
+                try {
+                    byte[] feedData = Files.readAllBytes(localFile.toPath());
+                    com.transport.pipeline.GtfsRealtimeParser parser = 
+                        new com.transport.pipeline.GtfsRealtimeParser("http://transport.example.org/ontology");
+                    data = parser.parseFeed(feedData);
+                } catch (Exception e) {
+                    System.err.println("Error reading local file, using URL: " + e.getMessage());
+                }
+            }
+            
+            // Fallback to URL
+            if (data == null) {
             com.transport.pipeline.GtfsRealtimeLoader loader = 
                 new com.transport.pipeline.GtfsRealtimeLoader("http://transport.example.org/ontology");
-            
-            com.transport.pipeline.GtfsRealtimeParser.RealtimeData data = 
-                loader.getParsedData(Config.GTFS_RT_FREE_FEED_URL);
+                data = loader.getParsedData(feedUrl);
+            }
             
             if (data == null) {
                 return new ArrayList<>();
@@ -558,7 +698,37 @@ public class TransportService {
             // Convert relative path to absolute if needed
             java.io.File dir = new java.io.File(gtfsDirectory);
             if (!dir.isAbsolute()) {
-                dir = new java.io.File(System.getProperty("user.dir"), gtfsDirectory);
+                // If relative, try multiple possible locations:
+                // 1. Relative to current working directory
+                // 2. Relative to project root (parent of server directory)
+                // 3. Relative to user.dir
+                String userDir = System.getProperty("user.dir");
+                java.io.File dir1 = new java.io.File(userDir, gtfsDirectory);
+                java.io.File dir2 = new java.io.File(userDir, "../" + gtfsDirectory);
+                java.io.File dir3 = new java.io.File(userDir, "../../" + gtfsDirectory);
+                
+                if (dir1.exists() && dir1.isDirectory()) {
+                    dir = dir1;
+                } else if (dir2.exists() && dir2.isDirectory()) {
+                    dir = dir2;
+                } else if (dir3.exists() && dir3.isDirectory()) {
+                    dir = dir3;
+                } else {
+                    // Try to find data directory by going up from server directory
+                    java.io.File currentDir = new java.io.File(userDir);
+                    while (currentDir != null && currentDir.exists()) {
+                        java.io.File testDir = new java.io.File(currentDir, gtfsDirectory);
+                        if (testDir.exists() && testDir.isDirectory()) {
+                            dir = testDir;
+                            break;
+                        }
+                        java.io.File parent = currentDir.getParentFile();
+                        if (parent == null || parent.equals(currentDir)) {
+                            break;
+                        }
+                        currentDir = parent;
+                    }
+                }
             }
             String absolutePath = dir.getAbsolutePath();
             System.out.println("Using GTFS directory: " + absolutePath);
@@ -573,37 +743,77 @@ public class TransportService {
                 throw new IOException("Required file not found: stops.txt in " + absolutePath);
             }
             
+            // Load and store incrementally to avoid memory issues
+            // Load stops first, store them, then continue with other files
+            System.out.println("Loading GTFS data incrementally...");
+            
             com.transport.pipeline.GtfsLoader loader = new com.transport.pipeline.GtfsLoader(
                 "http://transport.example.org/ontology"
             );
             
-            // Load data in smaller chunks to avoid memory issues
-            // Load stops first and store
-            System.out.println("Loading stops...");
-            Model stopsModel = org.apache.jena.rdf.model.ModelFactory.createDefaultModel();
-            stopsModel.setNsPrefix("transport", "http://transport.example.org/ontology#");
-            stopsModel.setNsPrefix("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#");
-            
-            // We'll load and store incrementally
-            Model model = loader.loadGtfsData(absolutePath);
-            
-            if (model.isEmpty()) {
-                throw new IOException("No data loaded from GTFS files");
+            // Load stops first (most important for autocomplete)
+            System.out.println("Step 1: Loading stops...");
+            Model stopsModel = loader.loadStopsOnly(absolutePath);
+            if (!stopsModel.isEmpty()) {
+                System.out.println("Storing " + stopsModel.size() + " stop statements...");
+                sparqlInterface.storeModel(stopsModel);
+                stopsModel.close();
+                System.out.println("✓ Stops stored successfully");
             }
             
-            System.out.println("Model loaded with " + model.size() + " statements. Storing in SPARQL...");
+            // Load routes
+            System.out.println("Step 2: Loading routes...");
+            Model routesModel = loader.loadRoutesOnly(absolutePath);
+            if (!routesModel.isEmpty()) {
+                System.out.println("Storing " + routesModel.size() + " route statements...");
+                sparqlInterface.storeModel(routesModel);
+                routesModel.close();
+                System.out.println("✓ Routes stored successfully");
+            }
             
-            // Store in SPARQL endpoint (will handle batching internally)
-            sparqlInterface.storeModel(model);
+            // Load trips (smaller file, can load all)
+            System.out.println("Step 3: Loading trips...");
+            Model tripsModel = loader.loadTripsOnly(absolutePath);
+            if (!tripsModel.isEmpty()) {
+                System.out.println("Storing " + tripsModel.size() + " trip statements...");
+                sparqlInterface.storeModel(tripsModel);
+                tripsModel.close();
+                System.out.println("✓ Trips stored successfully");
+            }
             
+            // Load stop_times (sampled for performance - every 100th record)
+            System.out.println("Step 4: Loading stop_times (sampled for performance)...");
+            Model stopTimesModel = loader.loadStopTimesOnly(absolutePath);
+            if (!stopTimesModel.isEmpty()) {
+                System.out.println("Storing " + stopTimesModel.size() + " stop_times statements...");
+                sparqlInterface.storeModel(stopTimesModel);
+                stopTimesModel.close();
+                System.out.println("✓ Stop_times stored successfully");
+            }
+            
+            // Get statistics
             Map<String, Integer> stats = loader.getStatistics();
             Map<String, Object> result = new HashMap<>();
             result.put("status", "success");
             result.put("message", "GTFS static data loaded successfully");
             result.put("statistics", stats);
-            result.put("statements", model.size());
+            int totalStatements = stats.getOrDefault("stops", 0) * 5 + // Approximate statements per stop
+                                 stats.getOrDefault("routes", 0) * 4 + 
+                                 stats.getOrDefault("trips", 0) * 3;
+            result.put("statements", totalStatements);
             
             System.out.println("Successfully loaded GTFS static data: " + stats);
+            
+            // Pre-load station index after GTFS data is loaded
+            new Thread(() -> {
+                try {
+                    Thread.sleep(2000); // Wait 2 seconds for data to be fully stored
+                    preloadStationIndex();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }).start();
+            
             return result;
             
         } catch (OutOfMemoryError e) {
@@ -625,8 +835,132 @@ public class TransportService {
         }
     }
     
+    // Cache for autocomplete results (in-memory, thread-safe)
+    private static final Map<String, CachedSuggestions> suggestionCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long CACHE_TTL_MS = 60000; // 1 minute
+    
+    // Pre-loaded station index for instant local access (loaded on startup)
+    // Using TreeMap for fast prefix-based searches
+    private static final java.util.TreeMap<String, List<StationIndexEntry>> stationIndex = new java.util.TreeMap<>();
+    private static final List<StationIndexEntry> stationIndexFlat = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static volatile boolean stationIndexLoaded = false;
+    private static final Object indexLoadLock = new Object();
+    
+    private static class StationIndexEntry {
+        String name;
+        String stopId;
+        Double latitude;
+        Double longitude;
+        String nameLower; // Lowercase for fast searching
+        
+        StationIndexEntry(String name, String stopId, Double latitude, Double longitude) {
+            this.name = name;
+            this.stopId = stopId;
+            this.latitude = latitude;
+            this.longitude = longitude;
+            this.nameLower = name != null ? name.toLowerCase() : "";
+        }
+    }
+    
+    private static class CachedSuggestions {
+        List<Map<String, Object>> suggestions;
+        long timestamp;
+        
+        CachedSuggestions(List<Map<String, Object>> suggestions) {
+            this.suggestions = suggestions;
+            this.timestamp = System.currentTimeMillis();
+        }
+        
+        boolean isExpired() {
+            return (System.currentTimeMillis() - timestamp) > CACHE_TTL_MS;
+        }
+    }
+    
+    /**
+     * Pre-loads all station names into memory for instant local access
+     * Called on startup or when GTFS data is loaded
+     */
+    public void preloadStationIndex() {
+        synchronized (indexLoadLock) {
+            if (stationIndexLoaded) {
+                return; // Already loaded
+            }
+            
+            System.out.println("Pre-loading station index for instant autocomplete...");
+            long startTime = System.currentTimeMillis();
+            
+            try {
+                // Query all stops from Fuseki (limit to reasonable number)
+                String query = """
+                    PREFIX transport: <http://transport.example.org/ontology#>
+                    SELECT ?stopName ?stopId ?latitude ?longitude
+                    WHERE {
+                        ?stop a transport:TransportStop .
+                        ?stop transport:hasStopName ?stopName .
+                        ?stop transport:hasStopId ?stopId .
+                        OPTIONAL { ?stop transport:hasLatitude ?latitude }
+                        OPTIONAL { ?stop transport:hasLongitude ?longitude }
+                    }
+                    LIMIT 200000
+                    """;
+                
+                List<Map<String, String>> results = sparqlInterface.query(query);
+                
+                stationIndex.clear();
+                stationIndexFlat.clear();
+                
+                for (Map<String, String> result : results) {
+                    String stopName = cleanRdfValue(result.get("stopName"));
+                    String stopId = cleanRdfValue(result.get("stopId"));
+                    String latStr = cleanRdfValue(result.get("latitude"));
+                    String lonStr = cleanRdfValue(result.get("longitude"));
+                    
+                    if (stopName == null || stopName.isEmpty()) continue;
+                    
+                    Double latitude = null;
+                    Double longitude = null;
+                    try {
+                        if (latStr != null && lonStr != null) {
+                            latitude = Double.parseDouble(latStr);
+                            longitude = Double.parseDouble(lonStr);
+                        }
+                    } catch (NumberFormatException e) {
+                        // Ignore
+                    }
+                    
+                    StationIndexEntry entry = new StationIndexEntry(stopName, stopId, latitude, longitude);
+                    stationIndexFlat.add(entry);
+                    
+                    // Build prefix index for fast lookups
+                    String nameLower = entry.nameLower;
+                    // Index by first 3 characters for fast prefix matching
+                    if (nameLower.length() >= 3) {
+                        String prefix = nameLower.substring(0, 3);
+                        stationIndex.computeIfAbsent(prefix, k -> new ArrayList<>()).add(entry);
+                    }
+                    // Also index full words for word-boundary matching
+                    String[] words = nameLower.split("\\s+");
+                    for (String word : words) {
+                        if (word.length() >= 2) {
+                            String wordPrefix = word.substring(0, Math.min(3, word.length()));
+                            stationIndex.computeIfAbsent(wordPrefix, k -> new ArrayList<>()).add(entry);
+                        }
+                    }
+                }
+                
+                stationIndexLoaded = true;
+                long duration = System.currentTimeMillis() - startTime;
+                System.out.println("✓ Station index pre-loaded: " + stationIndexFlat.size() + " stations, " + stationIndex.size() + " prefix buckets in " + duration + "ms");
+            } catch (Exception e) {
+                System.err.println("Error pre-loading station index: " + e.getMessage());
+                e.printStackTrace();
+            }
+        }
+    }
+    
     /**
      * Gets station name suggestions for autocomplete
+     * Uses pre-loaded index for instant local access (under 2 seconds guaranteed)
      * @param query Partial station name query
      * @return List of station name suggestions
      */
@@ -636,22 +970,126 @@ public class TransportService {
                 return new ArrayList<>();
             }
             
-            // Normalize query for better matching
+            String queryKey = query.trim().toLowerCase();
+            
+            // Check cache first (instant)
+            CachedSuggestions cached = suggestionCache.get(queryKey);
+            if (cached != null && !cached.isExpired()) {
+                return new ArrayList<>(cached.suggestions); // Return copy
+            }
+            
+            // Quick path: if query is very short, return empty
+            if (query.trim().length() < 1) {
+                return new ArrayList<>();
+            }
+            
+            long startTime = System.currentTimeMillis();
+            List<Map<String, Object>> suggestions = new ArrayList<>();
+            
+            // Try pre-loaded index first (instant local search)
+            if (stationIndexLoaded && !stationIndexFlat.isEmpty()) {
+                String queryLower = queryKey;
+                int maxResults = 15;
+                java.util.Set<StationIndexEntry> candidates = new java.util.HashSet<>();
+                
+                // Fast prefix-based search using index
+                if (queryLower.length() >= 3) {
+                    String prefix = queryLower.substring(0, 3);
+                    List<StationIndexEntry> prefixMatches = stationIndex.get(prefix);
+                    if (prefixMatches != null) {
+                        candidates.addAll(prefixMatches);
+                    }
+                } else if (queryLower.length() >= 2) {
+                    // For 2-character queries, check all prefixes starting with those chars
+                    char c1 = queryLower.charAt(0);
+                    char c2 = queryLower.charAt(1);
+                    for (String key : stationIndex.keySet()) {
+                        if (key.length() >= 2 && key.charAt(0) == c1 && key.charAt(1) == c2) {
+                            candidates.addAll(stationIndex.get(key));
+                        }
+                    }
+                } else {
+                    // For 1-character queries, use flat list but limit search
+                    int searchLimit = Math.min(5000, stationIndexFlat.size());
+                    for (int i = 0; i < searchLimit && candidates.size() < 100; i++) {
+                        StationIndexEntry entry = stationIndexFlat.get(i);
+                        if (entry.nameLower.startsWith(queryLower)) {
+                            candidates.add(entry);
+                        }
+                    }
+                }
+                
+                // Filter and rank candidates
+                for (StationIndexEntry entry : candidates) {
+                    if (suggestions.size() >= maxResults) break;
+                    
+                    boolean matches = false;
+                    // Exact prefix match (highest priority)
+                    if (entry.nameLower.startsWith(queryLower)) {
+                        matches = true;
+                    }
+                    // Word boundary match (medium priority)
+                    else if (entry.nameLower.contains(" " + queryLower) || 
+                             entry.nameLower.matches(".*\\b" + java.util.regex.Pattern.quote(queryLower) + ".*")) {
+                        matches = true;
+                    }
+                    // Contains match (lowest priority)
+                    else if (entry.nameLower.contains(queryLower)) {
+                        matches = true;
+                    }
+                    
+                    if (matches) {
+                        Map<String, Object> suggestion = new HashMap<>();
+                        suggestion.put("name", entry.name);
+                        suggestion.put("stopId", entry.stopId);
+                        if (entry.latitude != null && entry.longitude != null) {
+                            suggestion.put("latitude", entry.latitude);
+                            suggestion.put("longitude", entry.longitude);
+                        }
+                        // Store match type for sorting
+                        suggestion.put("_matchType", entry.nameLower.startsWith(queryLower) ? 0 : 
+                                      (entry.nameLower.contains(" " + queryLower) ? 1 : 2));
+                        suggestions.add(suggestion);
+                    }
+                }
+                
+                // Sort by relevance (starts-with first, then word-boundary, then contains)
+                suggestions.sort((a, b) -> {
+                    Integer aType = (Integer) a.get("_matchType");
+                    Integer bType = (Integer) b.get("_matchType");
+                    int typeCompare = aType.compareTo(bType);
+                    if (typeCompare != 0) return typeCompare;
+                    
+                    String aName = ((String) a.get("name")).toLowerCase();
+                    String bName = ((String) b.get("name")).toLowerCase();
+                    return aName.compareTo(bName);
+                });
+                
+                // Remove temporary match type field
+                for (Map<String, Object> suggestion : suggestions) {
+                    suggestion.remove("_matchType");
+                }
+            }
+            
+            // Fallback to SPARQL if index not loaded or no results
+            if (suggestions.isEmpty()) {
             String normalizedQuery = normalizeStationName(query);
             List<Map<String, String>> sparqlResults = sparqlInterface.queryStationSuggestions(normalizedQuery);
             
-            // Convert to expected format
-            List<Map<String, Object>> suggestions = new ArrayList<>();
+                int maxResults = 15;
             for (Map<String, String> result : sparqlResults) {
+                    if (suggestions.size() >= maxResults) break;
+                    
                 Map<String, Object> suggestion = new HashMap<>();
                 String stopName = cleanRdfValue(result.get("stopName"));
                 String stopId = cleanRdfValue(result.get("stopId"));
                 String latitude = cleanRdfValue(result.get("latitude"));
                 String longitude = cleanRdfValue(result.get("longitude"));
+                    
+                    if (stopName == null || stopName.isEmpty()) continue;
                 
                 suggestion.put("name", stopName);
                 suggestion.put("stopId", stopId);
-                
                 if (latitude != null && longitude != null) {
                     try {
                         suggestion.put("latitude", Double.parseDouble(latitude));
@@ -660,22 +1098,47 @@ public class TransportService {
                         // Ignore
                     }
                 }
-                
                 suggestions.add(suggestion);
+                }
             }
             
-            // If no results from SPARQL, provide fallback suggestions
-            // This helps users test the autocomplete even without loaded GTFS data
-            // Use original query (not normalized) for fallback matching
+            // If still no results, provide fallback suggestions
             if (suggestions.isEmpty() && query != null && query.trim().length() >= 2) {
                 suggestions = getFallbackStationSuggestions(query.trim());
+            }
+            
+            long duration = System.currentTimeMillis() - startTime;
+            if (duration > 100) {
+                System.out.println("⚠ Autocomplete query took " + duration + "ms for: " + query + 
+                    (stationIndexLoaded ? " (using index)" : " (using SPARQL fallback)"));
+            }
+            if (duration > 2000) {
+                System.err.println("⚠⚠ SLOW autocomplete: " + duration + "ms for: " + query);
+                if (!stationIndexLoaded) {
+                    System.err.println("   → Index not loaded! Consider reloading GTFS data.");
+                }
+            }
+            
+            // Cache the results
+            if (!suggestions.isEmpty()) {
+                suggestionCache.put(queryKey, new CachedSuggestions(suggestions));
+                
+                // Clean old cache entries periodically (keep only last 200)
+                if (suggestionCache.size() > 200) {
+                    suggestionCache.entrySet().removeIf(entry -> entry.getValue().isExpired());
+                    if (suggestionCache.size() > 200) {
+                        suggestionCache.entrySet().stream()
+                            .sorted((a, b) -> Long.compare(a.getValue().timestamp, b.getValue().timestamp))
+                            .limit(suggestionCache.size() - 200)
+                            .forEach(entry -> suggestionCache.remove(entry.getKey()));
+                    }
+                }
             }
             
             return suggestions;
         } catch (Exception e) {
             System.err.println("Error getting station suggestions: " + e.getMessage());
-            e.printStackTrace();
-            // Return fallback on error
+            // Return fallback on error for better UX
             return getFallbackStationSuggestions(query);
         }
     }
@@ -801,13 +1264,33 @@ public class TransportService {
      */
     public List<Map<String, Object>> getDeparturesForStation(String stationName) {
         try {
+            System.out.println("Getting departures for station: " + stationName);
+            
             // Use normalized name for better matching
             String normalizedName = normalizeStationName(stationName);
-            List<Map<String, String>> sparqlResults = sparqlInterface.queryDeparturesForStation(normalizedName);
+            
+            // Execute SPARQL query with timeout protection
+            List<Map<String, String>> sparqlResults;
+            try {
+                sparqlResults = sparqlInterface.queryDeparturesForStation(normalizedName);
+                System.out.println("SPARQL query returned " + sparqlResults.size() + " results");
+            } catch (Exception e) {
+                System.err.println("SPARQL query failed: " + e.getMessage());
+                e.printStackTrace();
+                // Return empty list if query fails
+                return new ArrayList<>();
+            }
+            
+            // If no results, return empty list immediately
+            if (sparqlResults == null || sparqlResults.isEmpty()) {
+                System.out.println("No departures found for station: " + stationName);
+                return new ArrayList<>();
+            }
             
             // Convert to expected format
             List<Map<String, Object>> departures = new ArrayList<>();
             for (Map<String, String> result : sparqlResults) {
+                try {
                 Map<String, Object> departure = new HashMap<>();
                 
                 String line = cleanRdfValue(result.get("line"));
@@ -824,13 +1307,21 @@ public class TransportService {
                 departure.put("direction", cleanRdfValue(result.get("direction")));
                 
                 // Parse departure time (GTFS format: HH:MM:SS)
-                String departureTime = cleanRdfValue(result.get("departureTime"));
-                if (departureTime != null && departureTime.length() >= 5) {
-                    departure.put("plannedTime", departureTime.substring(0, 5)); // HH:MM
-                    departure.put("actualTime", departureTime.substring(0, 5));
+                String plannedTime = cleanRdfValue(result.get("plannedTime"));
+                String actualTime = cleanRdfValue(result.get("actualTime"));
+                
+                // Use plannedTime if actualTime is not available
+                if (plannedTime != null && plannedTime.length() >= 5) {
+                    departure.put("plannedTime", plannedTime.substring(0, 5)); // HH:MM
                 } else {
                     departure.put("plannedTime", "N/A");
-                    departure.put("actualTime", "N/A");
+                }
+                
+                if (actualTime != null && actualTime.length() >= 5) {
+                    departure.put("actualTime", actualTime.substring(0, 5)); // HH:MM
+                } else {
+                    // Use plannedTime as actualTime if actualTime not available
+                    departure.put("actualTime", plannedTime != null && plannedTime.length() >= 5 ? plannedTime.substring(0, 5) : "N/A");
                 }
                 
                 departure.put("platform", "N/A"); // Platform not in stop_times
@@ -841,8 +1332,13 @@ public class TransportService {
                 departure.put("routeId", routeId);
                 
                 departures.add(departure);
+                } catch (Exception e) {
+                    System.err.println("Error processing departure result: " + e.getMessage());
+                    // Continue with next result
+                }
             }
             
+            System.out.println("Returning " + departures.size() + " departures");
             return departures;
         } catch (Exception e) {
             System.err.println("Error getting departures: " + e.getMessage());

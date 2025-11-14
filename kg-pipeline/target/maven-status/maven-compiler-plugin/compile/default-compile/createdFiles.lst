@@ -54,7 +54,6 @@ com/google/transit/realtime/GtfsRealtime$TripUpdate$StopTimeUpdate$1.class
 com/google/transit/realtime/GtfsRealtime$TimeRange$1.class
 com/google/transit/realtime/GtfsRealtime$TripDescriptor$Builder.class
 com/transport/pipeline/DataProcessor.class
-com/transport/pipeline/GtfsRealtimeParser$RealtimeData.class
 com/google/transit/realtime/GtfsRealtime$FeedMessage.class
 com/google/transit/realtime/GtfsRealtime$VehiclePosition$CongestionLevel$1.class
 com/google/transit/realtime/GtfsRealtime$TranslatedImage$LocalizedImage$1.class
@@ -77,7 +76,6 @@ com/google/transit/realtime/GtfsRealtime$Stop.class
 com/google/transit/realtime/GtfsRealtime$TripUpdate$StopTimeUpdate$ScheduleRelationship$1.class
 com/google/transit/realtime/GtfsRealtime$TripModifications$SelectedTrips$1.class
 com/google/transit/realtime/GtfsRealtime$TripModifications$Modification.class
-com/transport/pipeline/GtfsRealtimeParser.class
 com/google/transit/realtime/GtfsRealtime$VehiclePosition$CarriageDetailsOrBuilder.class
 com/google/transit/realtime/GtfsRealtime$Stop$WheelchairBoarding.class
 com/google/transit/realtime/GtfsRealtime$VehiclePosition$CarriageDetails$1.class

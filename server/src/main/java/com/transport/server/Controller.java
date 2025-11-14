@@ -131,15 +131,22 @@ public class Controller implements WebMvcConfigurer {
     
     /**
      * Autocomplete endpoint for station names
+     * Optimized for speed with caching
      * @param q Query string (partial station name)
+     * @param limit Optional limit (default 15)
      * @return List of station name suggestions
      */
     @GetMapping("/autocomplete")
     public ResponseEntity<List<Map<String, Object>>> autocomplete(
-            @RequestParam("q") String q) {
+            @RequestParam("q") String q,
+            @RequestParam(value = "limit", required = false, defaultValue = "15") int limit) {
         
         try {
             List<Map<String, Object>> suggestions = transportService.getStationSuggestions(q);
+            // Apply limit if provided
+            if (limit > 0 && suggestions.size() > limit) {
+                suggestions = suggestions.subList(0, limit);
+            }
             return ResponseEntity.ok(suggestions);
         } catch (Exception e) {
             System.err.println("Error in autocomplete: " + e.getMessage());
@@ -260,6 +267,83 @@ public class Controller implements WebMvcConfigurer {
             "status", "healthy",
             "service", "transport-server"
         ));
+    }
+    
+    /**
+     * Comprehensive service status endpoint
+     * Checks all background services and their readiness
+     * @return Map with status of all services
+     */
+    @GetMapping("/status")
+    public ResponseEntity<Map<String, Object>> getServiceStatus() {
+        Map<String, Object> status = new HashMap<>();
+        
+        // Check Spring Boot server (we're here, so it's running)
+        Map<String, Object> serverStatus = new HashMap<>();
+        serverStatus.put("running", true);
+        serverStatus.put("port", 8080);
+        serverStatus.put("ready", true);
+        status.put("springBootServer", serverStatus);
+        
+        // Check Fuseki - try SPARQL query instead of ping (more reliable)
+        Map<String, Object> fusekiStatus = new HashMap<>();
+        try {
+            // Try a simple SPARQL ASK query to verify Fuseki is responding
+            String testQuery = "ASK { ?s ?p ?o }";
+            List<Map<String, String>> results = transportService.getSparqlInterface().query(testQuery);
+            // If query succeeds, Fuseki is running
+            fusekiStatus.put("running", true);
+            fusekiStatus.put("port", 3030);
+            fusekiStatus.put("ready", true);
+        } catch (Exception e) {
+            // If query fails, try HTTP connection check as fallback
+            try {
+                java.net.HttpURLConnection connection = (java.net.HttpURLConnection) 
+                    new java.net.URL("http://localhost:3030/transport").openConnection();
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(1000);
+                connection.setReadTimeout(1000);
+                int responseCode = connection.getResponseCode();
+                
+                if (responseCode >= 200 && responseCode < 500) {
+                    fusekiStatus.put("running", true);
+                    fusekiStatus.put("port", 3030);
+                    fusekiStatus.put("ready", true);
+                } else {
+                    fusekiStatus.put("running", false);
+                    fusekiStatus.put("port", 3030);
+                    fusekiStatus.put("ready", false);
+                    fusekiStatus.put("error", "HTTP " + responseCode);
+                }
+            } catch (Exception e2) {
+                fusekiStatus.put("running", false);
+                fusekiStatus.put("port", 3030);
+                fusekiStatus.put("ready", false);
+                fusekiStatus.put("error", e2.getMessage() != null ? e2.getMessage() : "Connection failed");
+            }
+        }
+        status.put("fuseki", fusekiStatus);
+        
+        // Check station index
+        Map<String, Object> indexStatus = new HashMap<>();
+        boolean indexLoaded = transportService.isStationIndexLoaded();
+        indexStatus.put("loaded", indexLoaded);
+        indexStatus.put("ready", indexLoaded);
+        if (indexLoaded) {
+            indexStatus.put("stationCount", transportService.getStationIndexSize());
+        }
+        status.put("stationIndex", indexStatus);
+        
+        // Overall readiness (all critical services must be ready)
+        boolean allReady = (Boolean) serverStatus.get("ready") && 
+                          (Boolean) fusekiStatus.get("ready") && 
+                          (Boolean) indexStatus.get("ready");
+        status.put("allServicesReady", allReady);
+        
+        // Timestamp
+        status.put("timestamp", System.currentTimeMillis());
+        
+        return ResponseEntity.ok(status);
     }
     
     @Override

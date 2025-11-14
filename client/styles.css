@@ -1,5 +1,7 @@
-/* Dashboard Styles - Fullscreen Map with Overlays */
+/* Modern Transport Knowledge Graph Dashboard Styles */
+/* Using Tailwind CSS for base styles, custom CSS for specific components */
 
+/* Reset and Base */
 * {
     margin: 0;
     padding: 0;
@@ -7,119 +9,70 @@
 }
 
 body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-    background-color: #000;
-    color: #333;
-    line-height: 1.6;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     overflow: hidden;
-}
-
-/* Station Header */
-.station-header {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: white;
-    padding: 1.5rem 2rem;
-    z-index: 1000;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
-}
-
-.station-header-content h1 {
-    font-size: 2rem;
-    margin-bottom: 0.25rem;
-    font-weight: 600;
-}
-
-.station-header-content p {
-    font-size: 0.9rem;
-    opacity: 0.9;
 }
 
 /* Fullscreen Map */
 .fullscreen-map {
     position: fixed;
-    top: 80px;
+    top: 0;
     left: 0;
-    right: 0;
-    bottom: 0;
     width: 100%;
-    height: calc(100vh - 80px);
-    z-index: 1;
+    height: 100%;
+    z-index: 0;
 }
 
-/* Overlay Base Styles */
-.overlay {
-    position: fixed;
-    top: 80px;
-    background: rgba(255, 255, 255, 0.95);
-    backdrop-filter: blur(10px);
-    border-radius: 12px;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
-    z-index: 1000;
-    max-height: calc(100vh - 100px);
-    overflow-y: auto;
+/* Floating Top Bar */
+#top-bar {
     transition: all 0.3s ease;
+    animation: slideDown 0.3s ease-out;
 }
 
-.overlay-content {
-    padding: 1.5rem;
+@keyframes slideDown {
+    from {
+        opacity: 0;
+        transform: translate(-50%, -20px);
+    }
+    to {
+        opacity: 1;
+        transform: translate(-50%, 0);
+    }
 }
 
-.overlay h2 {
-    color: #667eea;
-    font-size: 1.5rem;
-    margin-bottom: 1.5rem;
-    border-bottom: 2px solid #e0e0e0;
-    padding-bottom: 0.5rem;
+/* Floating Panels */
+#filters-panel,
+#departures-panel {
+    transition: all 0.3s ease;
+    animation: slideIn 0.3s ease-out;
 }
 
-/* Filters Overlay (Left) */
-.filters-overlay {
-    left: 20px;
-    top: 100px;
-    width: 320px;
-    max-height: calc(100vh - 120px);
+@keyframes slideIn {
+    from {
+        opacity: 0;
+        transform: translateY(-50%) translateX(-20px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(-50%) translateX(0);
+    }
 }
 
-/* Departures Overlay (Right) */
-.departures-overlay {
-    right: 20px;
-    top: 100px;
-    width: 400px;
-    max-height: calc(100vh - 120px);
+#departures-panel {
+    animation: slideInRight 0.3s ease-out;
 }
 
-/* Filter Group */
-.filter-group {
-    margin-bottom: 1.5rem;
-}
-
-.filter-group label {
-    display: block;
-    margin-bottom: 0.5rem;
-    font-weight: 500;
-    color: #555;
-    font-size: 0.9rem;
-}
-
-.filter-group input,
-.filter-group select {
-    width: 100%;
-    padding: 0.75rem;
-    border: 2px solid #e0e0e0;
-    border-radius: 6px;
-    font-size: 1rem;
-    transition: border-color 0.3s;
-    background: white;
-}
-
-.filter-group input:focus,
-.filter-group select:focus {
-    outline: none;
-    border-color: #667eea;
+@keyframes slideInRight {
+    from {
+        opacity: 0;
+        transform: translateY(-50%) translateX(20px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(-50%) translateX(0);
+    }
 }
 
 /* Autocomplete */
@@ -135,28 +88,46 @@ body {
     background: white;
     border: 2px solid #e0e0e0;
     border-top: none;
-    border-radius: 0 0 6px 6px;
+    border-radius: 0 0 8px 8px;
     max-height: 300px;
     overflow-y: auto;
     z-index: 1001;
     display: none;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.15);
+    margin-top: -2px;
+    transform: translateZ(0);
+    will-change: transform;
+    width: 100%;
 }
 
 .autocomplete-dropdown.show {
     display: block;
+    animation: fadeIn 0.15s ease-in;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(-5px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
 }
 
 .autocomplete-item {
-    padding: 0.75rem 1rem;
+    padding: 0.875rem 1rem;
     cursor: pointer;
     border-bottom: 1px solid #f0f0f0;
-    transition: background-color 0.2s;
+    transition: all 0.2s;
 }
 
 .autocomplete-item:hover,
 .autocomplete-item.selected {
-    background-color: #f5f5f5;
+    background: linear-gradient(90deg, #eef2ff 0%, #f3e8ff 100%);
+    border-left: 3px solid #6366f1;
+    padding-left: calc(1rem - 3px);
 }
 
 .autocomplete-item:last-child {
@@ -165,85 +136,110 @@ body {
 
 .autocomplete-item-name {
     font-weight: 500;
-    color: #333;
+    color: #1f2937;
+    font-size: 0.95rem;
 }
 
 .autocomplete-item-id {
-    font-size: 0.85rem;
-    color: #777;
+    font-size: 0.8rem;
+    color: #6b7280;
     margin-top: 0.25rem;
 }
 
-/* Buttons */
-.btn-primary,
-.btn-secondary {
-    width: 100%;
-    padding: 0.75rem;
-    border: none;
-    border-radius: 6px;
-    font-size: 1rem;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.3s;
-    margin-bottom: 0.5rem;
+/* Departures List */
+.departures-list {
+    max-height: calc(85vh - 100px);
+    overflow-y: auto;
 }
 
-.btn-primary {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: white;
+.departure-item {
+    padding: 1rem;
+    border-bottom: 1px solid #e5e7eb;
+    transition: background-color 0.2s;
 }
 
-.btn-primary:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+.departure-item:hover {
+    background-color: #f9fafb;
 }
 
-.btn-secondary {
-    background: #e0e0e0;
-    color: #333;
+.departure-item:last-child {
+    border-bottom: none;
 }
 
-.btn-secondary:hover {
-    background: #d0d0d0;
-}
-
-/* Status Section */
-.status-section {
-    margin-top: 1.5rem;
-    padding-top: 1.5rem;
-    border-top: 2px solid #e0e0e0;
-}
-
-.status-indicator {
+.departure-header {
     display: flex;
+    justify-content: space-between;
     align-items: center;
-    gap: 0.5rem;
     margin-bottom: 0.5rem;
 }
 
+.departure-line {
+    font-weight: 600;
+    color: #6366f1;
+    font-size: 1.1rem;
+}
+
+.departure-time {
+    font-weight: 600;
+    color: #1f2937;
+}
+
+.departure-delay {
+    color: #dc2626;
+    font-size: 0.85rem;
+    margin-left: 0.5rem;
+}
+
+.departure-info {
+    display: flex;
+    gap: 1rem;
+    font-size: 0.875rem;
+    color: #6b7280;
+}
+
+.departure-direction {
+    flex: 1;
+}
+
+.departure-platform {
+    font-weight: 500;
+}
+
+.no-data {
+    text-align: center;
+    color: #9ca3af;
+    padding: 2rem;
+}
+
+/* Status Indicator */
 .status-dot {
     width: 12px;
     height: 12px;
     border-radius: 50%;
-    background: #ccc;
+    background: #9ca3af;
+    display: inline-block;
+    transition: background-color 0.3s;
 }
 
 .status-dot.ready {
-    background: #4caf50;
+    background: #10b981;
+    box-shadow: 0 0 8px rgba(16, 185, 129, 0.4);
 }
 
 .status-dot.loading {
-    background: #ff9800;
+    background: #f59e0b;
     animation: pulse 1.5s infinite;
 }
 
 .status-dot.connected {
-    background: #2196f3;
+    background: #3b82f6;
+    box-shadow: 0 0 8px rgba(59, 130, 246, 0.4);
 }
 
 .status-dot.error,
 .status-dot.disconnected {
-    background: #f44336;
+    background: #ef4444;
+    box-shadow: 0 0 8px rgba(239, 68, 68, 0.4);
 }
 
 @keyframes pulse {
@@ -255,223 +251,58 @@ body {
     }
 }
 
-#last-update {
-    font-size: 0.85rem;
-    color: #777;
+/* Scrollbar Styling */
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
 }
 
-/* Departures List */
-.departures-list {
-    max-height: calc(100vh - 250px);
-    overflow-y: auto;
-}
-
-.departure-item {
-    padding: 1rem;
-    margin-bottom: 0.75rem;
-    background: white;
-    border: 2px solid #e0e0e0;
-    border-radius: 8px;
-    transition: all 0.2s;
-    cursor: pointer;
-}
-
-.departure-item:hover {
-    border-color: #667eea;
-    box-shadow: 0 2px 8px rgba(102, 126, 234, 0.2);
-}
-
-.departure-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 0.5rem;
-}
-
-.departure-line {
-    font-size: 1.5rem;
-    font-weight: 700;
-    color: #667eea;
-}
-
-.departure-type {
-    font-size: 0.85rem;
-    color: #777;
-    text-transform: uppercase;
-    background: #f0f0f0;
-    padding: 0.25rem 0.5rem;
+::-webkit-scrollbar-track {
+    background: #f1f5f9;
     border-radius: 4px;
 }
 
-.departure-details {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.5rem;
-    margin-top: 0.5rem;
-    font-size: 0.9rem;
+::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 4px;
 }
 
-.departure-detail-item {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
 }
 
-.departure-detail-label {
-    color: #777;
-    font-weight: 500;
-}
-
-.departure-detail-value {
-    color: #333;
-}
-
-.departure-time {
-    font-size: 1.1rem;
-    font-weight: 600;
-    color: #333;
-    margin-top: 0.5rem;
-}
-
-.departure-time.delayed {
-    color: #f44336;
-}
-
-.departure-time.early {
-    color: #4caf50;
-}
-
-.departure-platform {
-    font-size: 1.2rem;
-    font-weight: 700;
-    color: #667eea;
-    background: #f0f0f0;
-    padding: 0.5rem;
-    border-radius: 6px;
-    text-align: center;
-    min-width: 60px;
-}
-
-.no-data {
-    text-align: center;
-    color: #999;
-    font-style: italic;
-    padding: 2rem;
-}
-
-/* Responsive Design */
-@media (max-width: 1200px) {
-    .departures-overlay {
-        width: 350px;
-    }
-    
-    .filters-overlay {
-        width: 280px;
-    }
-}
-
+/* Responsive adjustments */
 @media (max-width: 768px) {
-    .station-header-content h1 {
-        font-size: 1.5rem;
-    }
-    
-    .filters-overlay,
-    .departures-overlay {
-        width: calc(100% - 40px);
+    #filters-panel,
+    #departures-panel {
+        width: calc(100% - 2rem);
         max-width: 400px;
     }
     
-    .filters-overlay {
-        top: 100px;
+    #top-bar {
+        min-width: 250px;
+        padding: 0.5rem 1rem;
     }
     
-    .departures-overlay {
-        top: auto;
-        bottom: 20px;
-        max-height: 40vh;
+    #top-bar h1 {
+        font-size: 0.875rem;
+    }
+    
+    #top-bar #selected-station-name {
+        font-size: 0.75rem;
     }
 }
 
-/* Scrollbar Styling */
-.overlay::-webkit-scrollbar,
-.departures-list::-webkit-scrollbar {
-    width: 8px;
+/* Loading states */
+.loading {
+    opacity: 0.6;
+    pointer-events: none;
 }
 
-.overlay::-webkit-scrollbar-track,
-.departures-list::-webkit-scrollbar-track {
-    background: #f1f1f1;
-    border-radius: 4px;
-}
-
-.overlay::-webkit-scrollbar-thumb,
-.departures-list::-webkit-scrollbar-thumb {
-    background: #888;
-    border-radius: 4px;
-}
-
-.overlay::-webkit-scrollbar-thumb:hover,
-.departures-list::-webkit-scrollbar-thumb:hover {
-    background: #555;
-}
-
-/* Train Dot Styles */
-.train-dot-container {
-    background: transparent !important;
-    border: none !important;
-}
-
-.train-dot-wrapper {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.train-dot {
-    position: relative;
-    animation: trainPulse 2s ease-in-out infinite;
-    z-index: 2;
-}
-
-.train-dot::after {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 100%;
-    height: 100%;
-    border-radius: 50%;
-    background: inherit;
-    opacity: 0.3;
-    animation: trainRipple 2s ease-out infinite;
-    z-index: 1;
-}
-
-.train-direction-arrow {
-    z-index: 3;
-    filter: drop-shadow(0 1px 2px rgba(0,0,0,0.3));
-}
-
-@keyframes trainPulse {
-    0%, 100% {
-        transform: translate(-50%, -50%) scale(1);
-        opacity: 1;
-    }
-    50% {
-        transform: translate(-50%, -50%) scale(1.1);
-        opacity: 0.9;
-    }
-}
-
-@keyframes trainRipple {
-    0% {
-        transform: translate(-50%, -50%) scale(1);
-        opacity: 0.3;
-    }
-    100% {
-        transform: translate(-50%, -50%) scale(2);
-        opacity: 0;
-    }
+/* Utility classes */
+.text-gradient {
+    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
 }

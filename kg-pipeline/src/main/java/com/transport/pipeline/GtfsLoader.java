@@ -441,6 +441,360 @@ public class GtfsLoader {
     /**
      * Gets loading statistics
      */
+    /**
+     * Loads only stops from stops.txt
+     * @param gtfsDirectory Path to directory containing GTFS files
+     * @return Model containing stop data
+     */
+    public Model loadStopsOnly(String gtfsDirectory) throws IOException {
+        Path dir = Paths.get(gtfsDirectory);
+        Model stopsModel = ModelFactory.createDefaultModel();
+        String ns = baseUri + "#";
+        stopsModel.setNsPrefix("transport", ns);
+        stopsModel.setNsPrefix("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#");
+        
+        loadStopsIntoModel(dir.resolve("stops.txt"), stopsModel);
+        return stopsModel;
+    }
+    
+    /**
+     * Loads only routes from routes.txt
+     * @param gtfsDirectory Path to directory containing GTFS files
+     * @return Model containing route data
+     */
+    public Model loadRoutesOnly(String gtfsDirectory) throws IOException {
+        Path dir = Paths.get(gtfsDirectory);
+        Model routesModel = ModelFactory.createDefaultModel();
+        String ns = baseUri + "#";
+        routesModel.setNsPrefix("transport", ns);
+        routesModel.setNsPrefix("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#");
+        
+        loadRoutesIntoModel(dir.resolve("routes.txt"), routesModel);
+        return routesModel;
+    }
+    
+    /**
+     * Loads only trips from trips.txt
+     * @param gtfsDirectory Path to directory containing GTFS files
+     * @return Model containing trip data
+     */
+    public Model loadTripsOnly(String gtfsDirectory) throws IOException {
+        Path dir = Paths.get(gtfsDirectory);
+        Model tripsModel = ModelFactory.createDefaultModel();
+        String ns = baseUri + "#";
+        tripsModel.setNsPrefix("transport", ns);
+        tripsModel.setNsPrefix("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#");
+        
+        loadTripsIntoModel(dir.resolve("trips.txt"), tripsModel);
+        return tripsModel;
+    }
+    
+    /**
+     * Loads only stop_times into a new model (for incremental loading)
+     * Samples data to manage memory (every 100th record)
+     */
+    public Model loadStopTimesOnly(String gtfsDirectory) throws IOException {
+        Path dir = Paths.get(gtfsDirectory);
+        Model stopTimesModel = ModelFactory.createDefaultModel();
+        String ns = baseUri + "#";
+        stopTimesModel.setNsPrefix("transport", ns);
+        stopTimesModel.setNsPrefix("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#");
+        
+        loadStopTimesIntoModel(dir.resolve("stop_times.txt"), stopTimesModel);
+        return stopTimesModel;
+    }
+    
+    /**
+     * Helper method to load stops into a specific model
+     */
+    private void loadStopsIntoModel(Path stopsFile, Model targetModel) throws IOException {
+        if (!Files.exists(stopsFile)) {
+            System.out.println("Warning: stops.txt not found");
+            return;
+        }
+        
+        System.out.println("Loading stops from " + stopsFile + "...");
+        
+        try (BufferedReader reader = Files.newBufferedReader(stopsFile, StandardCharsets.UTF_8)) {
+            String header = reader.readLine();
+            if (header == null) return;
+            
+            String[] headers = parseCsvLine(header);
+            int stopIdIdx = findIndex(headers, "stop_id");
+            int stopNameIdx = findIndex(headers, "stop_name");
+            int stopLatIdx = findIndex(headers, "stop_lat");
+            int stopLonIdx = findIndex(headers, "stop_lon");
+            int locationTypeIdx = findIndex(headers, "location_type");
+            
+            String line;
+            int batchCount = 0;
+            while ((line = reader.readLine()) != null) {
+                String[] values = parseCsvLine(line);
+                if (values.length <= stopIdIdx) continue;
+                
+                String stopId = cleanValue(values[stopIdIdx]);
+                if (stopId == null || stopId.isEmpty()) continue;
+                
+                // Only load stops (location_type = 0 or empty), skip stations (location_type = 1)
+                String locationType = locationTypeIdx >= 0 ? cleanValue(values[locationTypeIdx]) : "0";
+                if ("1".equals(locationType)) continue; // Skip parent stations
+                
+                Resource stop = targetModel.createResource(baseUri + "/stop/" + stopId);
+                stop.addProperty(targetModel.createProperty(baseUri + "#hasStopId"), stopId);
+                
+                if (stopNameIdx >= 0 && values.length > stopNameIdx) {
+                    String stopName = cleanValue(values[stopNameIdx]);
+                    if (stopName != null && !stopName.isEmpty()) {
+                        stop.addProperty(targetModel.createProperty(baseUri + "#hasStopName"), stopName);
+                    }
+                }
+                
+                if (stopLatIdx >= 0 && values.length > stopLatIdx) {
+                    String lat = cleanValue(values[stopLatIdx]);
+                    if (lat != null && !lat.isEmpty()) {
+                        try {
+                            stop.addProperty(targetModel.createProperty(baseUri + "#hasLatitude"), 
+                                targetModel.createTypedLiteral(Double.parseDouble(lat)));
+                        } catch (NumberFormatException e) {
+                            // Ignore invalid coordinates
+                        }
+                    }
+                }
+                
+                if (stopLonIdx >= 0 && values.length > stopLonIdx) {
+                    String lon = cleanValue(values[stopLonIdx]);
+                    if (lon != null && !lon.isEmpty()) {
+                        try {
+                            stop.addProperty(targetModel.createProperty(baseUri + "#hasLongitude"), 
+                                targetModel.createTypedLiteral(Double.parseDouble(lon)));
+                        } catch (NumberFormatException e) {
+                            // Ignore invalid coordinates
+                        }
+                    }
+                }
+                
+                stop.addProperty(targetModel.createProperty("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
+                    targetModel.createResource(baseUri + "#TransportStop"));
+                
+                stopsLoaded++;
+                batchCount++;
+                
+                // Progress indicator
+                if (batchCount % 50000 == 0) {
+                    System.out.println("  Loaded " + batchCount + " stops...");
+                }
+            }
+        }
+        
+        System.out.println("Loaded " + stopsLoaded + " stops");
+    }
+    
+    /**
+     * Helper method to load routes into a specific model
+     */
+    private void loadRoutesIntoModel(Path routesFile, Model targetModel) throws IOException {
+        if (!Files.exists(routesFile)) {
+            System.out.println("Warning: routes.txt not found");
+            return;
+        }
+        
+        System.out.println("Loading routes from " + routesFile + "...");
+        
+        try (BufferedReader reader = Files.newBufferedReader(routesFile, StandardCharsets.UTF_8)) {
+            String header = reader.readLine();
+            if (header == null) return;
+            
+            String[] headers = parseCsvLine(header);
+            int routeIdIdx = findIndex(headers, "route_id");
+            int routeShortNameIdx = findIndex(headers, "route_short_name");
+            int routeLongNameIdx = findIndex(headers, "route_long_name");
+            int routeTypeIdx = findIndex(headers, "route_type");
+            
+            String line;
+            int batchCount = 0;
+            while ((line = reader.readLine()) != null) {
+                String[] values = parseCsvLine(line);
+                if (values.length <= routeIdIdx) continue;
+                
+                String routeId = cleanValue(values[routeIdIdx]);
+                if (routeId == null || routeId.isEmpty()) continue;
+                
+                Resource route = targetModel.createResource(baseUri + "/route/" + routeId);
+                route.addProperty(targetModel.createProperty(baseUri + "#hasRouteId"), routeId);
+                
+                if (routeShortNameIdx >= 0 && values.length > routeShortNameIdx) {
+                    String shortName = cleanValue(values[routeShortNameIdx]);
+                    if (shortName != null && !shortName.isEmpty()) {
+                        route.addProperty(targetModel.createProperty(baseUri + "#hasRouteShortName"), shortName);
+                    }
+                }
+                
+                if (routeLongNameIdx >= 0 && values.length > routeLongNameIdx) {
+                    String longName = cleanValue(values[routeLongNameIdx]);
+                    if (longName != null && !longName.isEmpty()) {
+                        route.addProperty(targetModel.createProperty(baseUri + "#hasName"), longName);
+                    }
+                }
+                
+                if (routeTypeIdx >= 0 && values.length > routeTypeIdx) {
+                    String routeType = cleanValue(values[routeTypeIdx]);
+                    if (routeType != null && !routeType.isEmpty()) {
+                        String transportType = mapRouteType(routeType);
+                        route.addProperty(targetModel.createProperty(baseUri + "#hasType"), transportType);
+                    }
+                }
+                
+                route.addProperty(targetModel.createProperty("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
+                    targetModel.createResource(baseUri + "#TransportRoute"));
+                
+                routesLoaded++;
+                batchCount++;
+                
+                if (batchCount % 1000 == 0) {
+                    System.out.println("  Loaded " + batchCount + " routes...");
+                }
+            }
+        }
+        
+        System.out.println("Loaded " + routesLoaded + " routes");
+    }
+    
+    /**
+     * Helper method to load trips into a specific model
+     */
+    private void loadTripsIntoModel(Path tripsFile, Model targetModel) throws IOException {
+        if (!Files.exists(tripsFile)) {
+            System.out.println("Warning: trips.txt not found");
+            return;
+        }
+        
+        System.out.println("Loading trips from " + tripsFile + "...");
+        
+        try (BufferedReader reader = Files.newBufferedReader(tripsFile, StandardCharsets.UTF_8)) {
+            String header = reader.readLine();
+            if (header == null) return;
+            
+            String[] headers = parseCsvLine(header);
+            int tripIdIdx = findIndex(headers, "trip_id");
+            int routeIdIdx = findIndex(headers, "route_id");
+            
+            String line;
+            int batchCount = 0;
+            
+            while ((line = reader.readLine()) != null) {
+                String[] values = parseCsvLine(line);
+                if (values.length <= tripIdIdx || values.length <= routeIdIdx) continue;
+                
+                String tripId = cleanValue(values[tripIdIdx]);
+                String routeId = cleanValue(values[routeIdIdx]);
+                
+                if (tripId != null && routeId != null) {
+                    Resource trip = targetModel.createResource(baseUri + "/trip/" + tripId);
+                    trip.addProperty(targetModel.createProperty("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
+                        targetModel.createResource(baseUri + "#TransportTrip"));
+                    trip.addProperty(targetModel.createProperty(baseUri + "#hasTripId"), tripId);
+                    trip.addProperty(targetModel.createProperty(baseUri + "#hasRouteId"), routeId);
+                }
+                
+                tripsLoaded++;
+                batchCount++;
+                
+                if (batchCount % 100000 == 0) {
+                    System.out.println("  Processed " + batchCount + " trips...");
+                }
+            }
+        }
+        
+        System.out.println("Loaded " + tripsLoaded + " trips");
+    }
+    
+    /**
+     * Helper method to load stop_times into a specific model (sampled for performance)
+     */
+    private void loadStopTimesIntoModel(Path stopTimesFile, Model targetModel) throws IOException {
+        if (!Files.exists(stopTimesFile)) {
+            System.out.println("Warning: stop_times.txt not found");
+            return;
+        }
+        
+        System.out.println("Loading stop_times from " + stopTimesFile + " (sampling every 100th record for performance)...");
+        
+        try (BufferedReader reader = Files.newBufferedReader(stopTimesFile, StandardCharsets.UTF_8)) {
+            String header = reader.readLine();
+            if (header == null) return;
+            
+            String[] headers = parseCsvLine(header);
+            int tripIdIdx = findIndex(headers, "trip_id");
+            int stopIdIdx = findIndex(headers, "stop_id");
+            int arrivalTimeIdx = findIndex(headers, "arrival_time");
+            int departureTimeIdx = findIndex(headers, "departure_time");
+            int stopSequenceIdx = findIndex(headers, "stop_sequence");
+            
+            String line;
+            int batchCount = 0;
+            int sampleRate = 100; // Load every 100th record to manage size and memory
+            
+            while ((line = reader.readLine()) != null) {
+                if (batchCount % sampleRate != 0) {
+                    batchCount++;
+                    continue;
+                }
+                
+                String[] values = parseCsvLine(line);
+                if (values.length <= tripIdIdx || values.length <= stopIdIdx) {
+                    batchCount++;
+                    continue;
+                }
+                
+                String tripId = cleanValue(values[tripIdIdx]);
+                String stopId = cleanValue(values[stopIdIdx]);
+                
+                if (tripId == null || stopId == null) {
+                    batchCount++;
+                    continue;
+                }
+                
+                // Create departure resource
+                String departureId = tripId + "_" + stopId + "_" + batchCount;
+                Resource departure = targetModel.createResource(baseUri + "/departure/" + departureId);
+                
+                departure.addProperty(targetModel.createProperty("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
+                    targetModel.createResource(baseUri + "#TransportDeparture"));
+                
+                // Link to stop
+                departure.addProperty(targetModel.createProperty(baseUri + "#hasStopId"), stopId);
+                
+                // Link to trip
+                departure.addProperty(targetModel.createProperty(baseUri + "#hasTripId"), tripId);
+                Resource trip = targetModel.createResource(baseUri + "/trip/" + tripId);
+                departure.addProperty(targetModel.createProperty(baseUri + "#hasLine"), trip);
+                
+                if (arrivalTimeIdx >= 0 && values.length > arrivalTimeIdx) {
+                    String arrivalTime = cleanValue(values[arrivalTimeIdx]);
+                    if (arrivalTime != null && !arrivalTime.isEmpty()) {
+                        departure.addProperty(targetModel.createProperty(baseUri + "#hasActualTime"), arrivalTime);
+                    }
+                }
+                
+                if (departureTimeIdx >= 0 && values.length > departureTimeIdx) {
+                    String departureTime = cleanValue(values[departureTimeIdx]);
+                    if (departureTime != null && !departureTime.isEmpty()) {
+                        departure.addProperty(targetModel.createProperty(baseUri + "#hasPlannedTime"), departureTime);
+                    }
+                }
+                
+                stopTimesLoaded++;
+                batchCount++;
+                
+                if (batchCount % 100000 == 0) {
+                    System.out.println("  Processed " + batchCount + " stop times (sampled)...");
+                }
+            }
+        }
+        
+        System.out.println("Loaded " + stopTimesLoaded + " stop times (sampled)");
+    }
+    
     public Map<String, Integer> getStatistics() {
         Map<String, Integer> stats = new HashMap<>();
         stats.put("stops", stopsLoaded);
