@@ -4,6 +4,7 @@ const API_BASE_URL = 'http://localhost:8080/api';
 let map;
 let markers = [];
 let vehicleMarkers = [];
+let vehiclePositions = new Map(); // Track previous positions for direction calculation
 let selectedStation = null;
 let autocompleteTimeout = null;
 let selectedAutocompleteIndex = -1;
@@ -119,6 +120,13 @@ function displaySuggestions(suggestions) {
         item.addEventListener('click', () => {
             selectStation(suggestion);
             dropdown.classList.remove('show');
+            selectedAutocompleteIndex = -1;
+        });
+        
+        // Also allow selection on mouseenter for better UX
+        item.addEventListener('mouseenter', () => {
+            selectedAutocompleteIndex = index;
+            updateAutocompleteSelection(dropdown.querySelectorAll('.autocomplete-item'));
         });
         
         dropdown.appendChild(item);
@@ -184,12 +192,13 @@ function selectStation(station) {
 
 /**
  * Load departures for selected station (with real-time updates)
+ * Now handles multiple stations with the same name (e.g., München HBF variations)
  */
 async function loadDepartures(stationName) {
     try {
         updateStatus('loading', 'Loading departures...');
         
-        // Get static departures
+        // Get static departures - API now handles fuzzy matching for station name variations
         const response = await fetch(`${API_BASE_URL}/departures?station=${encodeURIComponent(stationName)}`);
         const departures = await response.json();
         
@@ -201,11 +210,23 @@ async function loadDepartures(stationName) {
             // Merge real-time data with static departures
             const enrichedDepartures = enrichDeparturesWithRealtime(departures, realtimeData);
             renderDepartures(enrichedDepartures);
-            updateStatus('ready', `${enrichedDepartures.length} departures (with real-time data)`);
+            
+            // Show count of unique stations if multiple matches
+            const uniqueStations = new Set(enrichedDepartures.map(d => d.stopName || stationName));
+            if (uniqueStations.size > 1) {
+                updateStatus('ready', `${enrichedDepartures.length} departures from ${uniqueStations.size} stations`);
+            } else {
+                updateStatus('ready', `${enrichedDepartures.length} departures (with real-time data)`);
+            }
         } catch (error) {
             console.warn('Real-time data not available, using static data:', error);
             renderDepartures(departures);
-            updateStatus('ready', `${departures.length} departures loaded`);
+            const uniqueStations = new Set(departures.map(d => d.stopName || stationName));
+            if (uniqueStations.size > 1) {
+                updateStatus('ready', `${departures.length} departures from ${uniqueStations.size} stations`);
+            } else {
+                updateStatus('ready', `${departures.length} departures loaded`);
+            }
         }
     } catch (error) {
         console.error('Error loading departures:', error);
@@ -361,8 +382,22 @@ function setupEventListeners() {
     
     // Auto-apply filters on Enter key (when not in autocomplete)
     document.getElementById('station-filter').addEventListener('keypress', (e) => {
-        if (e.key === 'Enter' && !document.getElementById('autocomplete-dropdown').classList.contains('show')) {
-            applyFilters();
+        if (e.key === 'Enter') {
+            const dropdown = document.getElementById('autocomplete-dropdown');
+            // If dropdown is showing and has items, select first one
+            if (dropdown.classList.contains('show')) {
+                const items = dropdown.querySelectorAll('.autocomplete-item');
+                if (items.length > 0 && selectedAutocompleteIndex < 0) {
+                    // Select first item if none selected
+                    items[0].click();
+                    e.preventDefault();
+                    return;
+                }
+            }
+            // Otherwise apply filters
+            if (!dropdown.classList.contains('show')) {
+                applyFilters();
+            }
         }
     });
 }
@@ -611,23 +646,139 @@ function getTransportColor(type, routeId) {
 }
 
 /**
- * Load and display real-time vehicles on map
+ * Load and display real-time vehicles on map with direction and movement
  */
 async function loadRealtimeVehicles() {
     try {
         const response = await fetch(`${API_BASE_URL}/realtime/vehicles`);
         const vehicles = await response.json();
         
-        // Clear existing vehicle markers
-        vehicleMarkers.forEach(marker => map.removeLayer(marker));
-        vehicleMarkers = [];
+        // Filter only trains that are driving (not stopped)
+        const movingTrains = vehicles.filter(vehicle => {
+            // Only show vehicles that are in transit or moving
+            const status = vehicle.currentStatus || '';
+            const isStopped = status === 'STOPPED_AT' || status === 'INCOMING_AT';
+            return !isStopped && vehicle.latitude && vehicle.longitude;
+        });
         
-        // Add vehicle markers
-        vehicles.forEach(vehicle => {
-            if (vehicle.latitude && vehicle.longitude) {
-                const icon = getTransportIcon(vehicle.type, vehicle.routeId);
+        // Update vehicle positions map and calculate directions
+        const currentVehicleIds = new Set();
+        
+        movingTrains.forEach(vehicle => {
+            const vehicleId = vehicle.vehicleId || vehicle.id || `${vehicle.latitude}_${vehicle.longitude}`;
+            currentVehicleIds.add(vehicleId);
+            
+            const currentPos = {
+                lat: vehicle.latitude,
+                lng: vehicle.longitude,
+                timestamp: Date.now()
+            };
+            
+            // Calculate direction from bearing or previous position
+            let direction = null;
+            if (vehicle.bearing !== null && vehicle.bearing !== undefined) {
+                direction = parseFloat(vehicle.bearing);
+            } else if (vehiclePositions.has(vehicleId)) {
+                const prevPos = vehiclePositions.get(vehicleId);
+                const timeDiff = (currentPos.timestamp - prevPos.timestamp) / 1000; // seconds
                 
-                const transportType = vehicle.type || 'Vehicle';
+                // Only calculate direction if position changed significantly and recently
+                if (timeDiff < 60 && (Math.abs(currentPos.lat - prevPos.lat) > 0.0001 || 
+                    Math.abs(currentPos.lng - prevPos.lng) > 0.0001)) {
+                    direction = calculateBearing(prevPos.lat, prevPos.lng, currentPos.lat, currentPos.lng);
+                } else if (prevPos.direction !== null && prevPos.direction !== undefined) {
+                    direction = prevPos.direction; // Keep previous direction if no movement
+                }
+            }
+            
+            // Store position with direction
+            vehiclePositions.set(vehicleId, {
+                ...currentPos,
+                direction: direction,
+                vehicle: vehicle
+            });
+        });
+        
+        // Remove vehicles that are no longer in the feed
+        const vehiclesToRemove = [];
+        for (const [vehicleId] of vehiclePositions) {
+            if (!currentVehicleIds.has(vehicleId)) {
+                vehiclePositions.delete(vehicleId);
+                // Find and remove markers for vehicles no longer in feed
+                const markerToRemove = vehicleMarkers.find(m => m._vehicleId === vehicleId);
+                if (markerToRemove) {
+                    vehiclesToRemove.push(markerToRemove);
+                }
+            }
+        }
+        
+        // Remove markers for vehicles no longer in feed
+        vehiclesToRemove.forEach(marker => {
+            if (marker._animationFrame) {
+                cancelAnimationFrame(marker._animationFrame);
+            }
+            map.removeLayer(marker);
+            const index = vehicleMarkers.indexOf(marker);
+            if (index !== -1) {
+                vehicleMarkers.splice(index, 1);
+            }
+        });
+        
+        // Add train dots with direction and smooth movement
+        vehiclePositions.forEach((positionData, vehicleId) => {
+            const vehicle = positionData.vehicle;
+            const direction = positionData.direction;
+            
+            // Check if marker already exists for this vehicle
+            const existingMarker = vehicleMarkers.find(m => m._vehicleId === vehicleId);
+            
+            if (existingMarker) {
+                // Update vehicle data in marker
+                existingMarker._vehicle = vehicle;
+                
+                // Update existing marker with smooth animation
+                const oldLat = existingMarker.getLatLng().lat;
+                const oldLng = existingMarker.getLatLng().lng;
+                const newLat = vehicle.latitude;
+                const newLng = vehicle.longitude;
+                
+                // Only animate if position changed significantly
+                const distance = map.distance([oldLat, oldLng], [newLat, newLng]);
+                if (distance > 10) { // More than 10 meters
+                    animateTrainMovement(existingMarker, [oldLat, oldLng], [newLat, newLng], direction);
+                } else {
+                    // Small movement - just update position
+                    existingMarker.setLatLng([newLat, newLng]);
+                }
+                
+                // Update direction if changed
+                if (direction !== null && existingMarker._direction !== direction) {
+                    updateTrainDirection(existingMarker, direction);
+                    existingMarker._direction = direction;
+                }
+                
+                // Update popup content
+                const transportType = vehicle.type || 'Train';
+                const emoji = getTransportEmoji(vehicle.type, vehicle.routeId);
+                const popupContent = `
+                    <strong>${emoji} Live ${transportType}</strong><br>
+                    ${vehicle.vehicleLabel ? `Vehicle: ${escapeHtml(vehicle.vehicleLabel)}<br>` : ''}
+                    ${vehicle.routeId ? `Route: ${escapeHtml(vehicle.routeId)}<br>` : ''}
+                    ${vehicle.tripId ? `Trip: ${escapeHtml(vehicle.tripId)}<br>` : ''}
+                    ${vehicle.currentStatus ? `Status: ${escapeHtml(vehicle.currentStatus)}<br>` : ''}
+                    ${vehicle.speed ? `Speed: ${vehicle.speed} km/h<br>` : ''}
+                    ${direction !== null ? `Direction: ${Math.round(direction)}°` : 'Direction: Unknown'}
+                `;
+                existingMarker.setPopupContent(popupContent);
+            } else {
+                // Create new train dot
+                const trainDot = createTrainDot(vehicle, direction, map.getZoom());
+                
+                // Add to map
+                trainDot.addTo(map);
+                
+                // Create popup content
+                const transportType = vehicle.type || 'Train';
                 const emoji = getTransportEmoji(vehicle.type, vehicle.routeId);
                 
                 const popupContent = `
@@ -636,23 +787,244 @@ async function loadRealtimeVehicles() {
                     ${vehicle.routeId ? `Route: ${escapeHtml(vehicle.routeId)}<br>` : ''}
                     ${vehicle.tripId ? `Trip: ${escapeHtml(vehicle.tripId)}<br>` : ''}
                     ${vehicle.currentStatus ? `Status: ${escapeHtml(vehicle.currentStatus)}<br>` : ''}
-                    ${vehicle.speed ? `Speed: ${vehicle.speed} km/h` : ''}
+                    ${vehicle.speed ? `Speed: ${vehicle.speed} km/h<br>` : ''}
+                    ${direction !== null ? `Direction: ${Math.round(direction)}°` : 'Direction: Unknown'}
                 `;
                 
-                const marker = L.marker([vehicle.latitude, vehicle.longitude], { icon })
-                    .addTo(map)
-                    .bindPopup(popupContent);
+                trainDot.bindPopup(popupContent);
                 
-                vehicleMarkers.push(marker);
+                // Store reference
+                trainDot._vehicleId = vehicleId;
+                vehicleMarkers.push(trainDot);
             }
         });
         
-        if (vehicles.length > 0) {
-            console.log(`Displayed ${vehicles.length} real-time vehicles on map`);
+        // Update zoom handler to resize dots
+        if (!map._trainZoomHandler) {
+            map.on('zoomend', () => {
+                updateTrainDotSizes();
+            });
+            map._trainZoomHandler = true;
+        }
+        
+        if (movingTrains.length > 0) {
+            console.log(`✓ Displayed ${movingTrains.length} moving trains on map with direction indicators`);
+        } else {
+            console.log('ℹ No moving trains found in real-time feed (this is normal if feed is empty or all trains are stopped)');
         }
     } catch (error) {
         console.warn('Error loading real-time vehicles:', error);
     }
+}
+
+/**
+ * Calculate bearing between two points
+ */
+function calculateBearing(lat1, lng1, lat2, lng2) {
+    const dLng = (lng2 - lng1) * Math.PI / 180;
+    const lat1Rad = lat1 * Math.PI / 180;
+    const lat2Rad = lat2 * Math.PI / 180;
+    
+    const y = Math.sin(dLng) * Math.cos(lat2Rad);
+    const x = Math.cos(lat1Rad) * Math.sin(lat2Rad) - 
+              Math.sin(lat1Rad) * Math.cos(lat2Rad) * Math.cos(dLng);
+    
+    let bearing = Math.atan2(y, x) * 180 / Math.PI;
+    bearing = (bearing + 360) % 360; // Normalize to 0-360
+    return bearing;
+}
+
+/**
+ * Create a scalable train dot with direction indicator
+ */
+function createTrainDot(vehicle, direction, zoom) {
+    // Calculate dot size based on zoom level (proportional scaling)
+    const baseSize = 8;
+    const zoomFactor = Math.pow(1.2, zoom - 10); // Exponential scaling
+    const dotSize = Math.max(6, Math.min(30, baseSize * zoomFactor));
+    
+    // Create custom icon with direction arrow
+    const iconHtml = createTrainDotIcon(dotSize, direction, vehicle);
+    
+    const trainIcon = L.divIcon({
+        html: iconHtml,
+        className: 'train-dot-container',
+        iconSize: [dotSize * 2, dotSize * 2],
+        iconAnchor: [dotSize, dotSize]
+    });
+    
+    const marker = L.marker([vehicle.latitude, vehicle.longitude], {
+        icon: trainIcon,
+        zIndexOffset: 1000 // Ensure trains appear above other markers
+    });
+    
+    // Store zoom level for updates
+    marker._currentZoom = zoom;
+    marker._direction = direction;
+    marker._vehicle = vehicle;
+    
+    return marker;
+}
+
+/**
+ * Create HTML for train dot with direction arrow
+ */
+function createTrainDotIcon(size, direction, vehicle) {
+    const color = getTrainColor(vehicle);
+    const rotation = direction !== null ? direction : 0;
+    
+    // Create arrow pointing in direction of travel
+    const arrowSize = size * 0.6;
+    const dotRadius = size;
+    
+    return `
+        <div class="train-dot-wrapper" style="position: relative; width: ${size * 2}px; height: ${size * 2}px;">
+            <div class="train-dot" style="
+                width: ${dotRadius * 2}px;
+                height: ${dotRadius * 2}px;
+                border-radius: 50%;
+                background: ${color};
+                border: 2px solid white;
+                box-shadow: 0 2px 8px rgba(0,0,0,0.3), 0 0 0 2px ${color}40;
+                position: absolute;
+                left: 50%;
+                top: 50%;
+                transform: translate(-50%, -50%);
+                transition: all 0.3s ease;
+            "></div>
+            ${direction !== null ? `
+            <div class="train-direction-arrow" style="
+                position: absolute;
+                left: 50%;
+                top: 50%;
+                width: 0;
+                height: 0;
+                border-left: ${arrowSize * 0.3}px solid transparent;
+                border-right: ${arrowSize * 0.3}px solid transparent;
+                border-bottom: ${arrowSize}px solid ${color};
+                transform: translate(-50%, -50%) rotate(${rotation}deg);
+                transform-origin: center bottom;
+                transition: transform 0.5s ease;
+            "></div>
+            ` : ''}
+        </div>
+    `;
+}
+
+/**
+ * Get color for train based on type
+ */
+function getTrainColor(vehicle) {
+    const type = vehicle.type || '';
+    const routeId = vehicle.routeId || '';
+    const typeLower = type.toLowerCase();
+    const routeLower = routeId.toLowerCase();
+    
+    if (typeLower.includes('high-speed') || routeLower.includes('ice')) return '#e74c3c';
+    if (typeLower.includes('regional') || routeLower.startsWith('re') || routeLower.startsWith('rb')) return '#f39c12';
+    if (typeLower.includes('subway') || routeLower.startsWith('s')) return '#27ae60';
+    return '#3498db'; // Default blue
+}
+
+/**
+ * Animate train movement smoothly along track
+ */
+function animateTrainMovement(marker, fromLatLng, toLatLng, direction) {
+    const duration = 9000; // 9 seconds (slightly less than 10s update interval for smoothness)
+    const startTime = Date.now();
+    
+    // Cancel any existing animation
+    if (marker._animationFrame) {
+        cancelAnimationFrame(marker._animationFrame);
+    }
+    
+    const animate = () => {
+        const elapsed = Date.now() - startTime;
+        const progress = Math.min(elapsed / duration, 1);
+        
+        // Use easing function for smooth movement (ease-in-out)
+        const eased = progress < 0.5 
+            ? 2 * progress * progress 
+            : 1 - Math.pow(-2 * progress + 2, 2) / 2;
+        
+        // Interpolate position
+        const lat = fromLatLng[0] + (toLatLng[0] - fromLatLng[0]) * eased;
+        const lng = fromLatLng[1] + (toLatLng[1] - fromLatLng[1]) * eased;
+        
+        marker.setLatLng([lat, lng]);
+        
+        if (progress < 1) {
+            marker._animationFrame = requestAnimationFrame(animate);
+        } else {
+            marker._animationFrame = null;
+        }
+    };
+    
+    marker._animationFrame = requestAnimationFrame(animate);
+}
+
+/**
+ * Update train direction smoothly
+ */
+function updateTrainDirection(marker, newDirection) {
+    if (marker._direction === newDirection) return;
+    
+    marker._direction = newDirection;
+    
+    // Update the arrow rotation
+    const iconElement = marker.getElement();
+    if (iconElement) {
+        const arrow = iconElement.querySelector('.train-direction-arrow');
+        if (arrow) {
+            arrow.style.transform = `translate(-50%, -50%) rotate(${newDirection}deg)`;
+        }
+    }
+}
+
+/**
+ * Update train dot sizes when zoom changes
+ */
+function updateTrainDotSizes() {
+    const currentZoom = map.getZoom();
+    
+    vehicleMarkers.forEach(marker => {
+        if (marker._currentZoom !== currentZoom) {
+            const vehicle = marker._vehicle;
+            const direction = marker._direction;
+            const currentLatLng = marker.getLatLng();
+            const vehicleId = marker._vehicleId;
+            
+            // Cancel any ongoing animation
+            if (marker._animationFrame) {
+                cancelAnimationFrame(marker._animationFrame);
+            }
+            
+            // Remove old marker
+            map.removeLayer(marker);
+            
+            // Create new marker with updated size
+            const newMarker = createTrainDot(vehicle, direction, currentZoom);
+            newMarker.setLatLng(currentLatLng);
+            newMarker.addTo(map);
+            
+            // Restore popup if it was open
+            if (marker.isPopupOpen()) {
+                const popupContent = marker.getPopup().getContent();
+                newMarker.bindPopup(popupContent).openPopup();
+            } else {
+                newMarker.bindPopup(marker.getPopup().getContent());
+            }
+            
+            // Preserve vehicle ID
+            newMarker._vehicleId = vehicleId;
+            
+            // Update reference
+            const index = vehicleMarkers.indexOf(marker);
+            if (index !== -1) {
+                vehicleMarkers[index] = newMarker;
+            }
+        }
+    });
 }
 
 /**

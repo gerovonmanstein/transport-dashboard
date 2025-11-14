@@ -333,12 +333,29 @@ public class TransportService {
         }
     }
     
+    // Cache for real-time vehicle data (updated every 10 seconds)
+    private List<Map<String, Object>> cachedVehicles = new ArrayList<>();
+    private long lastVehicleUpdate = 0;
+    private static final long VEHICLE_CACHE_TTL_MS = 15000; // 15 seconds cache
+    
     /**
      * Gets real-time vehicles for map display
+     * Extracts vehicles from GTFS-RT feed (VehiclePositions and TripUpdates)
+     * Uses caching to avoid downloading the large feed on every request
      * @return List of vehicle positions with coordinates
      */
     public List<Map<String, Object>> getRealtimeVehicles() {
+        // Return cached data if still fresh
+        long now = System.currentTimeMillis();
+        if (cachedVehicles != null && !cachedVehicles.isEmpty() && 
+            (now - lastVehicleUpdate) < VEHICLE_CACHE_TTL_MS) {
+            System.out.println("Returning cached vehicle data (" + cachedVehicles.size() + " vehicles)");
+            return new ArrayList<>(cachedVehicles);
+        }
+        
         try {
+            System.out.println("Fetching real-time vehicle data from: " + Config.GTFS_RT_FREE_FEED_URL);
+            
             com.transport.pipeline.GtfsRealtimeLoader loader = 
                 new com.transport.pipeline.GtfsRealtimeLoader("http://transport.example.org/ontology");
             
@@ -346,12 +363,17 @@ public class TransportService {
                 loader.getParsedData(Config.GTFS_RT_FREE_FEED_URL);
             
             if (data == null) {
+                System.out.println("WARNING: No real-time data received from feed");
                 return new ArrayList<>();
             }
             
+            System.out.println("Parsed real-time data: " + data.getTripUpdates().size() + " trip updates, " +
+                             data.getVehicles().size() + " vehicle positions, " + data.getAlerts().size() + " alerts");
+            
             List<Map<String, Object>> vehicles = new ArrayList<>();
             
-            // First, get actual vehicle positions if available
+            // First, get actual vehicle positions if available (best case)
+            int vehiclePositionCount = 0;
             for (Map<String, Object> vehicle : data.getVehicles()) {
                 Object lat = vehicle.get("latitude");
                 Object lon = vehicle.get("longitude");
@@ -366,6 +388,7 @@ public class TransportService {
                             vehicleData.put("latitude", latitude);
                             vehicleData.put("longitude", longitude);
                             vehicles.add(vehicleData);
+                            vehiclePositionCount++;
                         }
                     } catch (NumberFormatException e) {
                         // Skip invalid coordinates
@@ -373,45 +396,65 @@ public class TransportService {
                 }
             }
             
-            // If no vehicle positions, create markers from trip updates using stop locations
+            System.out.println("Extracted " + vehiclePositionCount + " vehicles with position data");
+            
+            // If we have vehicle positions, use them. Otherwise, try to extract from TripUpdates
             if (vehicles.isEmpty() && !data.getTripUpdates().isEmpty()) {
+                System.out.println("No vehicle positions found, extracting from " + data.getTripUpdates().size() + " trip updates...");
+                
                 // Get stop coordinates for trip updates
+                // Use the current stop from each trip update (where the train currently is)
+                int tripUpdateCount = 0;
                 for (Map<String, Object> tripUpdate : data.getTripUpdates()) {
                     @SuppressWarnings("unchecked")
                     List<Map<String, Object>> stopTimeUpdates = 
                         (List<Map<String, Object>>) tripUpdate.get("stopTimeUpdates");
                     
                     if (stopTimeUpdates != null && !stopTimeUpdates.isEmpty()) {
-                        // Use the first stop in the update
-                        Map<String, Object> firstStop = stopTimeUpdates.get(0);
-                        String stopId = (String) firstStop.get("stopId");
+                        // Find the current stop (the one the train is at or approaching)
+                        // Usually the first stop in the list is the current/next stop
+                        Map<String, Object> currentStop = stopTimeUpdates.get(0);
+                        String stopId = (String) currentStop.get("stopId");
                         
-                        if (stopId != null) {
+                        if (stopId != null && !stopId.isEmpty()) {
                             // Query stop coordinates from static GTFS data
-                            List<Map<String, String>> stopData = sparqlInterface.queryStopsByStation(stopId);
-                            for (Map<String, String> stop : stopData) {
-                                String stopIdFromQuery = cleanRdfValue(stop.get("stopId"));
-                                if (stopId.equals(stopIdFromQuery)) {
-                                    String latStr = cleanRdfValue(stop.get("latitude"));
-                                    String lonStr = cleanRdfValue(stop.get("longitude"));
-                                    
-                                    if (latStr != null && lonStr != null) {
-                                        try {
-                                            double lat = Double.parseDouble(latStr);
-                                            double lon = Double.parseDouble(lonStr);
-                                            
-                                            Map<String, Object> vehicleMarker = new HashMap<>();
-                                            vehicleMarker.put("latitude", lat);
-                                            vehicleMarker.put("longitude", lon);
-                                            vehicleMarker.put("routeId", tripUpdate.get("routeId"));
-                                            vehicleMarker.put("tripId", tripUpdate.get("tripId"));
-                                            vehicleMarker.put("type", "TripUpdate");
-                                            vehicleMarker.put("stopId", stopId);
-                                            
-                                            vehicles.add(vehicleMarker);
-                                            break; // Only add one per trip update
-                                        } catch (NumberFormatException e) {
-                                            // Skip
+                            List<Map<String, String>> stopData = sparqlInterface.queryStopsByStopId(stopId);
+                            
+                            if (stopData != null && !stopData.isEmpty()) {
+                                for (Map<String, String> stop : stopData) {
+                                    String stopIdFromQuery = cleanRdfValue(stop.get("stopId"));
+                                    if (stopId.equals(stopIdFromQuery)) {
+                                        String latStr = cleanRdfValue(stop.get("latitude"));
+                                        String lonStr = cleanRdfValue(stop.get("longitude"));
+                                        
+                                        if (latStr != null && lonStr != null && !latStr.isEmpty() && !lonStr.isEmpty()) {
+                                            try {
+                                                double lat = Double.parseDouble(latStr);
+                                                double lon = Double.parseDouble(lonStr);
+                                                
+                                                // Only add if coordinates are valid
+                                                if (lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
+                                                    Map<String, Object> vehicleMarker = new HashMap<>();
+                                                    vehicleMarker.put("latitude", lat);
+                                                    vehicleMarker.put("longitude", lon);
+                                                    vehicleMarker.put("routeId", tripUpdate.get("routeId"));
+                                                    vehicleMarker.put("tripId", tripUpdate.get("tripId"));
+                                                    vehicleMarker.put("type", "Train");
+                                                    vehicleMarker.put("stopId", stopId);
+                                                    vehicleMarker.put("currentStatus", "IN_TRANSIT_TO");
+                                                    
+                                                    // Add vehicle label if available
+                                                    if (tripUpdate.containsKey("vehicleLabel")) {
+                                                        vehicleMarker.put("vehicleLabel", tripUpdate.get("vehicleLabel"));
+                                                    }
+                                                    
+                                                    vehicles.add(vehicleMarker);
+                                                    tripUpdateCount++;
+                                                    break; // Only add one per trip update
+                                                }
+                                            } catch (NumberFormatException e) {
+                                                // Skip invalid coordinates
+                                            }
                                         }
                                     }
                                 }
@@ -419,13 +462,27 @@ public class TransportService {
                         }
                     }
                 }
+                
+                System.out.println("Extracted " + tripUpdateCount + " vehicle markers from trip updates");
             }
             
-            System.out.println("Returning " + vehicles.size() + " vehicle markers for map");
+            System.out.println("Total vehicles to display on map: " + vehicles.size());
+            
+            // Update cache
+            cachedVehicles = new ArrayList<>(vehicles);
+            lastVehicleUpdate = now;
+            
             return vehicles;
         } catch (Exception e) {
-            System.err.println("Error getting real-time vehicles: " + e.getMessage());
+            System.err.println("ERROR getting real-time vehicles: " + e.getMessage());
             e.printStackTrace();
+            
+            // Return cached data if available, even if stale
+            if (!cachedVehicles.isEmpty()) {
+                System.out.println("Returning stale cached data due to error");
+                return new ArrayList<>(cachedVehicles);
+            }
+            
             return new ArrayList<>();
         }
     }
@@ -579,7 +636,9 @@ public class TransportService {
                 return new ArrayList<>();
             }
             
-            List<Map<String, String>> sparqlResults = sparqlInterface.queryStationSuggestions(query.trim());
+            // Normalize query for better matching
+            String normalizedQuery = normalizeStationName(query);
+            List<Map<String, String>> sparqlResults = sparqlInterface.queryStationSuggestions(normalizedQuery);
             
             // Convert to expected format
             List<Map<String, Object>> suggestions = new ArrayList<>();
@@ -605,22 +664,146 @@ public class TransportService {
                 suggestions.add(suggestion);
             }
             
+            // If no results from SPARQL, provide fallback suggestions
+            // This helps users test the autocomplete even without loaded GTFS data
+            // Use original query (not normalized) for fallback matching
+            if (suggestions.isEmpty() && query != null && query.trim().length() >= 2) {
+                suggestions = getFallbackStationSuggestions(query.trim());
+            }
+            
             return suggestions;
         } catch (Exception e) {
             System.err.println("Error getting station suggestions: " + e.getMessage());
             e.printStackTrace();
-            return new ArrayList<>();
+            // Return fallback on error
+            return getFallbackStationSuggestions(query);
         }
     }
     
     /**
+     * Provides fallback station suggestions when no GTFS data is loaded
+     * Common German train stations for testing
+     */
+    private List<Map<String, Object>> getFallbackStationSuggestions(String query) {
+        List<Map<String, Object>> fallback = new ArrayList<>();
+        String queryLower = query.toLowerCase();
+        
+        // Common German train stations
+        String[] stations = {
+            "Berlin Hauptbahnhof", "Berlin Hbf", "Berlin Ostbahnhof", "Berlin Südkreuz",
+            "München Hauptbahnhof", "München Hbf", "München Ost",
+            "Hamburg Hauptbahnhof", "Hamburg Hbf", "Hamburg-Altona",
+            "Frankfurt am Main Hauptbahnhof", "Frankfurt Hbf", "Frankfurt Flughafen",
+            "Köln Hauptbahnhof", "Köln Hbf", "Köln Messe/Deutz",
+            "Stuttgart Hauptbahnhof", "Stuttgart Hbf",
+            "Düsseldorf Hauptbahnhof", "Düsseldorf Hbf",
+            "Dortmund Hauptbahnhof", "Dortmund Hbf",
+            "Essen Hauptbahnhof", "Essen Hbf",
+            "Leipzig Hauptbahnhof", "Leipzig Hbf",
+            "Nürnberg Hauptbahnhof", "Nürnberg Hbf",
+            "Dresden Hauptbahnhof", "Dresden Hbf",
+            "Hannover Hauptbahnhof", "Hannover Hbf",
+            "Bremen Hauptbahnhof", "Bremen Hbf"
+        };
+        
+        for (String station : stations) {
+            if (station.toLowerCase().contains(queryLower)) {
+                Map<String, Object> suggestion = new HashMap<>();
+                suggestion.put("name", station);
+                suggestion.put("stopId", "fallback_" + station.replaceAll("\\s+", "_").toLowerCase());
+                
+                // Add approximate coordinates for major cities
+                if (station.contains("Berlin")) {
+                    suggestion.put("latitude", 52.5200);
+                    suggestion.put("longitude", 13.4050);
+                } else if (station.contains("München")) {
+                    suggestion.put("latitude", 48.1351);
+                    suggestion.put("longitude", 11.5820);
+                } else if (station.contains("Hamburg")) {
+                    suggestion.put("latitude", 53.5511);
+                    suggestion.put("longitude", 9.9937);
+                } else if (station.contains("Frankfurt")) {
+                    suggestion.put("latitude", 50.1109);
+                    suggestion.put("longitude", 8.6821);
+                } else if (station.contains("Köln")) {
+                    suggestion.put("latitude", 50.9375);
+                    suggestion.put("longitude", 6.9603);
+                } else if (station.contains("Stuttgart")) {
+                    suggestion.put("latitude", 48.7758);
+                    suggestion.put("longitude", 9.1829);
+                } else if (station.contains("Düsseldorf")) {
+                    suggestion.put("latitude", 51.2277);
+                    suggestion.put("longitude", 6.7735);
+                } else if (station.contains("Dortmund")) {
+                    suggestion.put("latitude", 51.5136);
+                    suggestion.put("longitude", 7.4653);
+                } else if (station.contains("Essen")) {
+                    suggestion.put("latitude", 51.4556);
+                    suggestion.put("longitude", 7.0116);
+                } else if (station.contains("Leipzig")) {
+                    suggestion.put("latitude", 51.3397);
+                    suggestion.put("longitude", 12.3731);
+                } else if (station.contains("Nürnberg")) {
+                    suggestion.put("latitude", 49.4521);
+                    suggestion.put("longitude", 11.0767);
+                } else if (station.contains("Dresden")) {
+                    suggestion.put("latitude", 51.0504);
+                    suggestion.put("longitude", 13.7373);
+                } else if (station.contains("Hannover")) {
+                    suggestion.put("latitude", 52.3759);
+                    suggestion.put("longitude", 9.7320);
+                } else if (station.contains("Bremen")) {
+                    suggestion.put("latitude", 53.0793);
+                    suggestion.put("longitude", 8.8017);
+                }
+                
+                fallback.add(suggestion);
+                
+                // Limit to 10 suggestions
+                if (fallback.size() >= 10) {
+                    break;
+                }
+            }
+        }
+        
+        return fallback;
+    }
+    
+    /**
+     * Normalizes station name for fuzzy matching
+     * Handles variations like "München HBF" -> matches "München Hbf", "München Hauptbahnhof", etc.
+     */
+    private String normalizeStationName(String stationName) {
+        if (stationName == null) return "";
+        
+        String normalized = stationName.trim();
+        
+        // Normalize common abbreviations
+        normalized = normalized.replaceAll("(?i)\\bHBF\\b", "Hauptbahnhof");
+        normalized = normalized.replaceAll("(?i)\\bHbf\\b", "Hauptbahnhof");
+        normalized = normalized.replaceAll("(?i)\\bH\\s*B\\s*F\\b", "Hauptbahnhof");
+        normalized = normalized.replaceAll("(?i)\\bHauptbahnhof\\b", "Hauptbahnhof");
+        
+        // Remove special characters for matching
+        normalized = normalized.replaceAll("[^a-zA-Z0-9äöüÄÖÜß\\s]", "");
+        
+        // Normalize whitespace
+        normalized = normalized.replaceAll("\\s+", " ").trim();
+        
+        return normalized.toLowerCase();
+    }
+    
+    /**
      * Gets departures for a specific station (for departures panel)
-     * @param stationName Exact station name
+     * Now supports fuzzy matching for station name variations
+     * @param stationName Station name (can be partial or variation)
      * @return List of departures with platform, direction, time
      */
     public List<Map<String, Object>> getDeparturesForStation(String stationName) {
         try {
-            List<Map<String, String>> sparqlResults = sparqlInterface.queryDeparturesForStation(stationName);
+            // Use normalized name for better matching
+            String normalizedName = normalizeStationName(stationName);
+            List<Map<String, String>> sparqlResults = sparqlInterface.queryDeparturesForStation(normalizedName);
             
             // Convert to expected format
             List<Map<String, Object>> departures = new ArrayList<>();

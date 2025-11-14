@@ -328,6 +328,29 @@ public class SparqlInterface {
     }
     
     /**
+     * Queries for a stop by stop ID (GTFS static data)
+     * @param stopId GTFS stop ID
+     * @return List of stops (usually one)
+     */
+    public List<Map<String, String>> queryStopsByStopId(String stopId) {
+        String query = String.format("""
+            PREFIX transport: <http://transport.example.org/ontology#>
+            SELECT ?stop ?stopName ?stopId ?latitude ?longitude
+            WHERE {
+                ?stop a transport:TransportStop .
+                ?stop transport:hasStopName ?stopName .
+                ?stop transport:hasStopId ?stopId .
+                OPTIONAL { ?stop transport:hasLatitude ?latitude }
+                OPTIONAL { ?stop transport:hasLongitude ?longitude }
+                FILTER (?stopId = "%s")
+            }
+            LIMIT 10
+            """, stopId);
+        
+        return query(query);
+    }
+    
+    /**
      * Queries station names for autocomplete suggestions
      * Returns distinct station names matching the query
      * @param query Partial station name

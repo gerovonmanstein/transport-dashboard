@@ -106,7 +106,7 @@ public class Controller implements WebMvcConfigurer {
      */
     @PostMapping("/load-gtfs")
     public ResponseEntity<Map<String, Object>> loadGtfsData(
-            @RequestParam(value = "directory", required = false, defaultValue = "./gtfs") String directory) {
+            @RequestParam(value = "directory", required = false, defaultValue = "./data/gtfs") String directory) {
         
         System.out.println("GTFS loading requested for directory: " + directory);
         

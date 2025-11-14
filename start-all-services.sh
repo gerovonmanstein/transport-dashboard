@@ -30,7 +30,7 @@ else
     
     cd fuseki-setup/apache-jena-fuseki-4.10.0
     chmod +x fuseki-server
-    ./fuseki-server --update --mem /transport > ../../fuseki.log 2>&1 &
+    ./fuseki-server --update --mem /transport > ../../data/logs/fuseki.log 2>&1 &
     FUSEKI_PID=$!
     echo "   ✓ Fuseki starting (PID: $FUSEKI_PID)"
     sleep 3
@@ -44,7 +44,7 @@ if check_port 8080; then
     echo "   ⚠ Port 8080 already in use (Server may already be running)"
 else
     cd server
-    mvn spring-boot:run > ../server.log 2>&1 &
+    mvn spring-boot:run > ../data/logs/server.log 2>&1 &
     SERVER_PID=$!
     echo "   ✓ Server starting (PID: $SERVER_PID)"
     echo "   Waiting for server to be ready..."
@@ -59,7 +59,7 @@ if check_port 3000; then
     echo "   ⚠ Port 3000 already in use (Client may already be running)"
 else
     cd client
-    python3 -m http.server 3000 > ../client.log 2>&1 &
+    python3 -m http.server 3000 > ../data/logs/client.log 2>&1 &
     CLIENT_PID=$!
     echo "   ✓ Client server starting (PID: $CLIENT_PID)"
     sleep 2
@@ -110,12 +110,12 @@ echo "  API:        http://localhost:8080/api/health"
 echo "  Fuseki:     http://localhost:3030"
 echo ""
 echo "To load GTFS data:"
-echo "  curl -X POST 'http://localhost:8080/api/load-gtfs?directory=$PROJECT_DIR/gtfs'"
+echo "  curl -X POST 'http://localhost:8080/api/load-gtfs?directory=$PROJECT_DIR/data/gtfs'"
 echo ""
 echo "Logs:"
-echo "  Fuseki:  $PROJECT_DIR/fuseki.log"
-echo "  Server:  $PROJECT_DIR/server.log"
-echo "  Client:  $PROJECT_DIR/client.log"
+echo "  Fuseki:  $PROJECT_DIR/data/logs/fuseki.log"
+echo "  Server:  $PROJECT_DIR/data/logs/server.log"
+echo "  Client:  $PROJECT_DIR/data/logs/client.log"
 echo ""
 echo "To stop all services:"
 echo "  ./stop-all-services.sh"

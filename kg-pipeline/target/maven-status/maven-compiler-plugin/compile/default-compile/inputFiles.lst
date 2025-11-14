@@ -1,9 +1,9 @@
-/Users/gero/synchronisationen/TUM/Studium/3-sem/INHN0021-BPC-Data_Engineering/project/kg-pipeline/src/main/java/GtfsRealtimeParser.java
-/Users/gero/synchronisationen/TUM/Studium/3-sem/INHN0021-BPC-Data_Engineering/project/kg-pipeline/src/main/java/ApiConnector.java
-/Users/gero/synchronisationen/TUM/Studium/3-sem/INHN0021-BPC-Data_Engineering/project/kg-pipeline/src/main/java/SparqlInterface.java
-/Users/gero/synchronisationen/TUM/Studium/3-sem/INHN0021-BPC-Data_Engineering/project/kg-pipeline/src/main/java/GtfsLoader.java
-/Users/gero/synchronisationen/TUM/Studium/3-sem/INHN0021-BPC-Data_Engineering/project/kg-pipeline/src/main/java/RdfMapper.java
+/Users/gero/synchronisationen/TUM/Studium/3-sem/INHN0021-BPC-Data_Engineering/project/kg-pipeline/src/main/java/com/transport/pipeline/SparqlInterface.java
+/Users/gero/synchronisationen/TUM/Studium/3-sem/INHN0021-BPC-Data_Engineering/project/kg-pipeline/src/main/java/com/transport/pipeline/GtfsRealtimeParser.java
+/Users/gero/synchronisationen/TUM/Studium/3-sem/INHN0021-BPC-Data_Engineering/project/kg-pipeline/src/main/java/com/transport/pipeline/GtfsRealtimeDownloader.java
+/Users/gero/synchronisationen/TUM/Studium/3-sem/INHN0021-BPC-Data_Engineering/project/kg-pipeline/src/main/java/com/transport/pipeline/DataProcessor.java
+/Users/gero/synchronisationen/TUM/Studium/3-sem/INHN0021-BPC-Data_Engineering/project/kg-pipeline/src/main/java/com/transport/pipeline/ApiConnector.java
+/Users/gero/synchronisationen/TUM/Studium/3-sem/INHN0021-BPC-Data_Engineering/project/kg-pipeline/src/main/java/com/transport/pipeline/RdfMapper.java
 /Users/gero/synchronisationen/TUM/Studium/3-sem/INHN0021-BPC-Data_Engineering/project/kg-pipeline/target/generated-sources/protobuf/java/com/google/transit/realtime/GtfsRealtime.java
-/Users/gero/synchronisationen/TUM/Studium/3-sem/INHN0021-BPC-Data_Engineering/project/kg-pipeline/src/main/java/GtfsRealtimeLoader.java
-/Users/gero/synchronisationen/TUM/Studium/3-sem/INHN0021-BPC-Data_Engineering/project/kg-pipeline/src/main/java/DataProcessor.java
-/Users/gero/synchronisationen/TUM/Studium/3-sem/INHN0021-BPC-Data_Engineering/project/kg-pipeline/src/main/java/GtfsRealtimeDownloader.java
+/Users/gero/synchronisationen/TUM/Studium/3-sem/INHN0021-BPC-Data_Engineering/project/kg-pipeline/src/main/java/com/transport/pipeline/GtfsRealtimeLoader.java
+/Users/gero/synchronisationen/TUM/Studium/3-sem/INHN0021-BPC-Data_Engineering/project/kg-pipeline/src/main/java/com/transport/pipeline/GtfsLoader.java

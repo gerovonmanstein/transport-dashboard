@@ -1,11 +1,13 @@
 package com.transport.pipeline;
 
 import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.util.Timeout;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -27,7 +29,16 @@ public class GtfsRealtimeDownloader {
     private final CloseableHttpClient httpClient;
     
     public GtfsRealtimeDownloader() {
-        this.httpClient = HttpClients.createDefault();
+        // Configure timeouts: 30 seconds connection, 60 seconds socket, 90 seconds total
+        RequestConfig requestConfig = RequestConfig.custom()
+            .setConnectTimeout(Timeout.ofSeconds(30))
+            .setResponseTimeout(Timeout.ofSeconds(60))
+            .setConnectionRequestTimeout(Timeout.ofSeconds(30))
+            .build();
+        
+        this.httpClient = HttpClients.custom()
+            .setDefaultRequestConfig(requestConfig)
+            .build();
     }
     
     /**
