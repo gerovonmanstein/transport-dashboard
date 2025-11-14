@@ -1,0 +1,32 @@
+# Build artifacts
+target/
+*.class
+*.jar
+*.war
+*.ear
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+
+# Data directory (large files)
+data/gtfs/
+data/logs/*.log
+data/fuseki/
+
+# Fuseki setup (can be downloaded)
+fuseki-setup/apache-jena-fuseki-*/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Maven
+.mvn/wrapper/maven-wrapper.jar
+
+# Logs
+*.log
+
