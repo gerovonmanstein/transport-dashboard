@@ -371,6 +371,7 @@ public class SparqlInterface {
      */
     public List<Map<String, String>> queryStationSuggestions(String query) {
         // Optimized query with faster filtering - use STRSTARTS for better performance
+        // Strict LIMIT and early termination for speed (max 2 seconds)
         String sparqlQuery = String.format("""
             PREFIX transport: <http://transport.example.org/ontology#>
             SELECT DISTINCT ?stopName ?stopId ?latitude ?longitude
@@ -391,7 +392,12 @@ public class SparqlInterface {
             LIMIT 15
             """, query, query, query);
         
-        return query(sparqlQuery);
+        try {
+            return query(sparqlQuery);
+        } catch (Exception e) {
+            System.err.println("SPARQL queryStationSuggestions failed: " + e.getMessage());
+            return new ArrayList<>();
+        }
     }
     
     /**
@@ -420,8 +426,7 @@ public class SparqlInterface {
                     FILTER (CONTAINS(LCASE(?stopName), LCASE("%s")))
                     
                     # Get trip info from departure
-                    ?departure transport:hasLine ?tripResource .
-                    BIND(REPLACE(STR(?tripResource), ".*/trip/", "") AS ?tripId)
+                    ?departure transport:hasTripId ?tripId .
                     
                     # Try to get route from trip
                     OPTIONAL {
@@ -445,6 +450,109 @@ public class SparqlInterface {
             """, stationName);
         
         return query(query);
+    }
+    
+    /**
+     * Queries departures for a specific stop ID (more reliable than name matching)
+     * @param stopId GTFS stop ID
+     * @return List of departures with platform, direction, time
+     */
+    public List<Map<String, String>> queryDeparturesForStopId(String stopId) {
+        // Comprehensive query that gets all available departure data for this stop
+        // This includes both full departure records and route information
+        String query = String.format("""
+            PREFIX transport: <http://transport.example.org/ontology#>
+            PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+            SELECT DISTINCT ?departure ?stopId ?stopName ?plannedTime ?actualTime ?tripId ?routeId ?line ?type ?direction
+            WHERE {
+                # Get stop info
+                ?stop a transport:TransportStop .
+                ?stop transport:hasStopId ?stopId .
+                FILTER (?stopId = "%s")
+                OPTIONAL { ?stop transport:hasStopName ?stopName }
+                
+                # Find departures for this stop
+                ?departure a transport:TransportDeparture .
+                ?departure transport:hasStopId ?stopId .
+                OPTIONAL { ?departure transport:hasPlannedTime ?plannedTime }
+                OPTIONAL { ?departure transport:hasActualTime ?actualTime }
+                ?departure transport:hasTripId ?tripId .
+                
+                # Get trip info
+                ?trip a transport:TransportTrip .
+                ?trip transport:hasTripId ?tripId .
+                OPTIONAL { ?trip transport:hasRouteId ?routeId }
+                OPTIONAL { ?trip transport:hasDirection ?direction }
+                
+                # Get route info
+                ?route a transport:TransportRoute .
+                ?route transport:hasRouteId ?routeId .
+                OPTIONAL { ?route transport:hasRouteShortName ?line }
+                OPTIONAL { ?route transport:hasRouteType ?type }
+            }
+            ORDER BY ?plannedTime
+            LIMIT 100
+            """, stopId);
+        
+        List<Map<String, String>> results = query(query);
+        
+        // If we got results, return them
+        if (results != null && !results.isEmpty()) {
+            return results;
+        }
+        
+        // Fallback: Try to find routes that serve this stop by looking at all routes
+        // and checking if any of their trips have departures at this stop
+        String fallbackQuery = String.format("""
+            PREFIX transport: <http://transport.example.org/ontology#>
+            SELECT DISTINCT ?stopId ?stopName ?routeId ?line ?type ?tripId
+            WHERE {
+                # Get stop info
+                ?stop a transport:TransportStop .
+                ?stop transport:hasStopId ?stopId .
+                FILTER (?stopId = "%s")
+                OPTIONAL { ?stop transport:hasStopName ?stopName }
+                
+                # Find any departures (even sparse) that connect to routes
+                ?departure a transport:TransportDeparture .
+                ?departure transport:hasStopId ?stopId .
+                ?departure transport:hasTripId ?tripId .
+                
+                # Get trip and route
+                ?trip a transport:TransportTrip .
+                ?trip transport:hasTripId ?tripId .
+                ?trip transport:hasRouteId ?routeId .
+                
+                # Get route details
+                ?route a transport:TransportRoute .
+                ?route transport:hasRouteId ?routeId .
+                OPTIONAL { ?route transport:hasRouteShortName ?line }
+                OPTIONAL { ?route transport:hasRouteType ?type }
+            }
+            LIMIT 50
+            """, stopId);
+        
+        List<Map<String, String>> fallbackResults = query(fallbackQuery);
+        if (fallbackResults != null && !fallbackResults.isEmpty()) {
+            // Add placeholder times and departure ID
+            for (Map<String, String> result : fallbackResults) {
+                if (!result.containsKey("plannedTime")) {
+                    result.put("plannedTime", "N/A");
+                }
+                if (!result.containsKey("actualTime")) {
+                    result.put("actualTime", "N/A");
+                }
+                if (!result.containsKey("departure")) {
+                    result.put("departure", "dep_" + result.get("tripId") + "_" + stopId);
+                }
+                if (!result.containsKey("direction")) {
+                    result.put("direction", "N/A");
+                }
+            }
+            return fallbackResults;
+        }
+        
+        return new ArrayList<>();
     }
     
     /**

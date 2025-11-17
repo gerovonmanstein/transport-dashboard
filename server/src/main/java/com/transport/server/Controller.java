@@ -158,14 +158,21 @@ public class Controller implements WebMvcConfigurer {
     /**
      * Get departures for a specific station
      * @param station Station name
+     * @param stopId Optional stop ID (more reliable than name)
      * @return List of departures
      */
     @GetMapping("/departures")
     public ResponseEntity<List<Map<String, Object>>> getDepartures(
-            @RequestParam("station") String station) {
+            @RequestParam("station") String station,
+            @RequestParam(value = "stopId", required = false) String stopId) {
         
         try {
-            List<Map<String, Object>> departures = transportService.getDeparturesForStation(station);
+            List<Map<String, Object>> departures;
+            if (stopId != null && !stopId.isEmpty()) {
+                departures = transportService.getDeparturesForStopId(stopId, station);
+            } else {
+                departures = transportService.getDeparturesForStation(station);
+            }
             return ResponseEntity.ok(departures);
         } catch (Exception e) {
             System.err.println("Error getting departures: " + e.getMessage());
@@ -258,6 +265,32 @@ public class Controller implements WebMvcConfigurer {
     }
     
     /**
+     * Reload station index endpoint
+     * Forces a reload of the station index from Fuseki
+     * @return Status of reload
+     */
+    @PostMapping("/reload-station-index")
+    public ResponseEntity<Map<String, Object>> reloadStationIndex() {
+        try {
+            System.out.println("Manual station index reload requested...");
+            transportService.preloadStationIndex(true); // Force reload
+            int size = transportService.getStationIndexSize();
+            return ResponseEntity.ok(Map.of(
+                "status", "success",
+                "message", "Station index reloaded",
+                "stationCount", size
+            ));
+        } catch (Exception e) {
+            System.err.println("Error reloading station index: " + e.getMessage());
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of(
+                "status", "error",
+                "message", "Failed to reload station index: " + e.getMessage()
+            ));
+        }
+    }
+    
+    /**
      * Health check endpoint
      * @return Server status
      */
@@ -290,7 +323,7 @@ public class Controller implements WebMvcConfigurer {
         try {
             // Try a simple SPARQL ASK query to verify Fuseki is responding
             String testQuery = "ASK { ?s ?p ?o }";
-            List<Map<String, String>> results = transportService.getSparqlInterface().query(testQuery);
+            transportService.getSparqlInterface().query(testQuery);
             // If query succeeds, Fuseki is running
             fusekiStatus.put("running", true);
             fusekiStatus.put("port", 3030);
@@ -346,10 +379,95 @@ public class Controller implements WebMvcConfigurer {
         return ResponseEntity.ok(status);
     }
     
+    /**
+     * Get GTFS data statistics
+     * @return Map with GTFS statistics (stops, routes, trips counts)
+     */
+    @GetMapping("/gtfs-stats")
+    public ResponseEntity<Map<String, Object>> getGtfsStats() {
+        Map<String, Object> stats = new HashMap<>();
+        
+        try {
+            // Comprehensive GTFS statistics query
+            String query = """
+                PREFIX transport: <http://transport.example.org/ontology#>
+                SELECT (COUNT(DISTINCT ?stop) AS ?stops) 
+                       (COUNT(DISTINCT ?route) AS ?routes) 
+                       (COUNT(DISTINCT ?trip) AS ?trips)
+                       (COUNT(DISTINCT ?departure) AS ?departures)
+                WHERE {
+                    { ?stop a transport:TransportStop . }
+                    UNION
+                    { ?route a transport:TransportRoute . }
+                    UNION
+                    { ?trip a transport:TransportTrip . }
+                    UNION
+                    { ?departure a transport:TransportDeparture . }
+                }
+                """;
+            
+            List<Map<String, String>> results = transportService.getSparqlInterface().query(query);
+            
+            if (results != null && !results.isEmpty()) {
+                Map<String, String> result = results.get(0);
+                String stopsStr = cleanRdfValue(result.get("stops"));
+                String routesStr = cleanRdfValue(result.get("routes"));
+                String tripsStr = cleanRdfValue(result.get("trips"));
+                String departuresStr = cleanRdfValue(result.get("departures"));
+                
+                try {
+                    stats.put("stops", stopsStr != null ? Integer.parseInt(stopsStr) : 0);
+                    stats.put("routes", routesStr != null ? Integer.parseInt(routesStr) : 0);
+                    stats.put("trips", tripsStr != null ? Integer.parseInt(tripsStr) : 0);
+                    stats.put("departures", departuresStr != null ? Integer.parseInt(departuresStr) : 0);
+                } catch (NumberFormatException e) {
+                    stats.put("stops", 0);
+                    stats.put("routes", 0);
+                    stats.put("trips", 0);
+                    stats.put("departures", 0);
+                }
+            } else {
+                stats.put("stops", 0);
+                stats.put("routes", 0);
+                stats.put("trips", 0);
+                stats.put("departures", 0);
+            }
+        } catch (Exception e) {
+            System.err.println("Error getting GTFS stats: " + e.getMessage());
+            e.printStackTrace();
+            stats.put("stops", 0);
+            stats.put("routes", 0);
+            stats.put("trips", 0);
+            stats.put("departures", 0);
+            stats.put("error", e.getMessage());
+        }
+        
+        return ResponseEntity.ok(stats);
+    }
+    
+    /**
+     * Clean RDF literal value (helper method)
+     */
+    private String cleanRdfValue(String value) {
+        if (value == null || value.isEmpty()) {
+            return null;
+        }
+        
+        // Remove RDF literal formatting like "value"^^<type> or "value"@lang
+        if (value.startsWith("\"") && value.contains("\"")) {
+            int endQuote = value.indexOf("\"", 1);
+            if (endQuote > 0) {
+                value = value.substring(1, endQuote);
+            }
+        }
+        
+        return value.trim().isEmpty() ? null : value.trim();
+    }
+    
     @Override
-    public void addCorsMappings(CorsRegistry registry) {
+    public void addCorsMappings(@org.springframework.lang.NonNull CorsRegistry registry) {
         registry.addMapping("/api/**")
-                .allowedOrigins(Config.ALLOWED_ORIGINS)
+                .allowedOrigins(Config.ALLOWED_ORIGINS.clone())
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
                 .allowCredentials(true);

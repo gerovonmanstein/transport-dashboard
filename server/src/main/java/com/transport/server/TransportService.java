@@ -56,23 +56,55 @@ public class TransportService {
     /**
      * Initialize station index after service is ready
      * Pre-loads all stations for instant autocomplete
+     * Optimized: starts immediately and retries until Fuseki is ready
      */
     @PostConstruct
     public void initializeStationIndex() {
-        // Delay initial load to allow Fuseki to start
+        // Start immediately and retry until Fuseki is ready
         new Thread(() -> {
-            try {
-                Thread.sleep(5000); // Wait 5 seconds for services to start
-                System.out.println("Starting station index pre-load...");
-                preloadStationIndex();
-                if (stationIndexLoaded) {
-                    System.out.println("✓ Station index ready for fast autocomplete!");
-                } else {
-                    System.err.println("⚠ Warning: Station index failed to load. Autocomplete will use slower SPARQL queries.");
+            int maxRetries = 20; // Max 20 retries (about 10 seconds total)
+            int retryDelay = 500; // Start with 500ms delay
+            
+            for (int attempt = 0; attempt < maxRetries; attempt++) {
+                try {
+                    // Try to check if Fuseki is ready by attempting a simple query
+                    if (sparqlInterface != null) {
+                        try {
+                            // Quick test query to see if Fuseki is ready
+                            String testQuery = "ASK { ?s ?p ?o }";
+                            sparqlInterface.query(testQuery);
+                            
+                            // Fuseki is ready, try to load index
+                            System.out.println("Fuseki is ready, starting station index pre-load...");
+                            preloadStationIndex();
+                            
+                            if (stationIndexLoaded) {
+                                System.out.println("✓ Station index ready for fast autocomplete!");
+                                return; // Success, exit retry loop
+                            } else {
+                                // Index load failed, but Fuseki is ready - will retry later
+                                System.out.println("⚠ Station index load failed (may be empty). Will retry after GTFS data loads.");
+                                return;
+                            }
+                        } catch (Exception e) {
+                            // Fuseki not ready yet, wait and retry
+                            if (attempt < maxRetries - 1) {
+                                Thread.sleep(retryDelay);
+                                retryDelay = Math.min(retryDelay + 200, 1000); // Exponential backoff, max 1s
+                            }
+                        }
+                    } else {
+                        // SPARQL interface not initialized yet
+                        Thread.sleep(retryDelay);
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
                 }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
             }
+            
+            // If we get here, we've exhausted retries
+            System.err.println("⚠ Warning: Could not load station index after " + maxRetries + " attempts. Autocomplete will use slower SPARQL queries.");
         }).start();
     }
     
@@ -495,8 +527,25 @@ public class TransportService {
             List<Map<String, Object>> vehicles = new ArrayList<>();
             
             // First, get actual vehicle positions if available (best case)
+            // Filter for high-speed trains only (ICE, IC, EC, TGV)
             int vehiclePositionCount = 0;
             for (Map<String, Object> vehicle : data.getVehicles()) {
+                // Early filter: only process high-speed trains
+                String routeId = vehicle.get("routeId") != null ? vehicle.get("routeId").toString().toLowerCase() : "";
+                String type = vehicle.get("type") != null ? vehicle.get("type").toString().toLowerCase() : "";
+                String tripId = vehicle.get("tripId") != null ? vehicle.get("tripId").toString().toLowerCase() : "";
+                String vehicleLabel = vehicle.get("vehicleLabel") != null ? vehicle.get("vehicleLabel").toString().toLowerCase() : "";
+                
+                // Check for high-speed train indicators (ICE, IC, EC, TGV)
+                boolean isHighSpeed = routeId.contains("ice") || routeId.contains("ic") || routeId.contains("ec") || 
+                                     routeId.contains("tgv") || type.contains("high-speed") ||
+                                     tripId.contains("ice") || tripId.contains("ic") || tripId.contains("ec") ||
+                                     vehicleLabel.contains("ice") || vehicleLabel.contains("ic") || vehicleLabel.contains("ec");
+                
+                if (!isHighSpeed) {
+                    continue; // Skip non-high-speed trains
+                }
+                
                 Object lat = vehicle.get("latitude");
                 Object lon = vehicle.get("longitude");
                 
@@ -518,16 +567,27 @@ public class TransportService {
                 }
             }
             
-            System.out.println("Extracted " + vehiclePositionCount + " vehicles with position data");
+            System.out.println("Extracted " + vehiclePositionCount + " high-speed vehicles with position data (filtered from " + data.getVehicles().size() + " total)");
             
             // If we have vehicle positions, use them. Otherwise, try to extract from TripUpdates
+            // Only process high-speed train trip updates for performance
             if (vehicles.isEmpty() && !data.getTripUpdates().isEmpty()) {
-                System.out.println("No vehicle positions found, extracting from " + data.getTripUpdates().size() + " trip updates...");
+                System.out.println("No vehicle positions found, extracting from " + data.getTripUpdates().size() + " trip updates (filtering for high-speed trains only)...");
                 
                 // Get stop coordinates for trip updates
                 // Use the current stop from each trip update (where the train currently is)
                 int tripUpdateCount = 0;
                 for (Map<String, Object> tripUpdate : data.getTripUpdates()) {
+                    // Early filter: only process high-speed trains
+                    String routeId = tripUpdate.get("routeId") != null ? tripUpdate.get("routeId").toString().toLowerCase() : "";
+                    String tripId = tripUpdate.get("tripId") != null ? tripUpdate.get("tripId").toString().toLowerCase() : "";
+                    
+                    boolean isHighSpeed = routeId.contains("ice") || routeId.contains("ic") || routeId.contains("ec") || 
+                                         routeId.contains("tgv") || tripId.contains("ice") || tripId.contains("ic") || tripId.contains("ec");
+                    
+                    if (!isHighSpeed) {
+                        continue; // Skip non-high-speed trains
+                    }
                     @SuppressWarnings("unchecked")
                     List<Map<String, Object>> stopTimeUpdates = 
                         (List<Map<String, Object>>) tripUpdate.get("stopTimeUpdates");
@@ -881,9 +941,24 @@ public class TransportService {
      * Called on startup or when GTFS data is loaded
      */
     public void preloadStationIndex() {
+        preloadStationIndex(false);
+    }
+    
+    /**
+     * Pre-loads all station names into memory for instant local access
+     * @param forceReload If true, reload even if already loaded
+     */
+    public void preloadStationIndex(boolean forceReload) {
         synchronized (indexLoadLock) {
-            if (stationIndexLoaded) {
-                return; // Already loaded
+            if (stationIndexLoaded && !forceReload) {
+                // Check if index is actually populated
+                if (stationIndexFlat.size() > 0) {
+                    return; // Already loaded and has data
+                } else {
+                    // Index marked as loaded but empty - force reload
+                    System.out.println("Station index marked as loaded but empty, forcing reload...");
+                    stationIndexLoaded = false;
+                }
             }
             
             System.out.println("Pre-loading station index for instant autocomplete...");
@@ -908,6 +983,8 @@ public class TransportService {
                 
                 stationIndex.clear();
                 stationIndexFlat.clear();
+                
+                System.out.println("Found " + results.size() + " stops in Fuseki, building index...");
                 
                 for (Map<String, String> result : results) {
                     String stopName = cleanRdfValue(result.get("stopName"));
@@ -1071,40 +1148,41 @@ public class TransportService {
                 }
             }
             
-            // Fallback to SPARQL if index not loaded or no results
-            if (suggestions.isEmpty()) {
-            String normalizedQuery = normalizeStationName(query);
-            List<Map<String, String>> sparqlResults = sparqlInterface.queryStationSuggestions(normalizedQuery);
-            
-                int maxResults = 15;
-            for (Map<String, String> result : sparqlResults) {
-                    if (suggestions.size() >= maxResults) break;
-                    
-                Map<String, Object> suggestion = new HashMap<>();
-                String stopName = cleanRdfValue(result.get("stopName"));
-                String stopId = cleanRdfValue(result.get("stopId"));
-                String latitude = cleanRdfValue(result.get("latitude"));
-                String longitude = cleanRdfValue(result.get("longitude"));
-                    
-                    if (stopName == null || stopName.isEmpty()) continue;
-                
-                suggestion.put("name", stopName);
-                suggestion.put("stopId", stopId);
-                if (latitude != null && longitude != null) {
-                    try {
-                        suggestion.put("latitude", Double.parseDouble(latitude));
-                        suggestion.put("longitude", Double.parseDouble(longitude));
-                    } catch (NumberFormatException e) {
-                        // Ignore
-                    }
-                }
-                suggestions.add(suggestion);
-                }
-            }
-            
-            // If still no results, provide fallback suggestions
+            // Fallback to SPARQL if index not loaded or no results (with strict timeout)
             if (suggestions.isEmpty() && query != null && query.trim().length() >= 2) {
-                suggestions = getFallbackStationSuggestions(query.trim());
+                try {
+                    String normalizedQuery = normalizeStationName(query);
+                    // Use optimized query with strict LIMIT for speed
+                    List<Map<String, String>> sparqlResults = sparqlInterface.queryStationSuggestions(normalizedQuery);
+                    
+                    int maxResults = 15;
+                    for (Map<String, String> result : sparqlResults) {
+                        if (suggestions.size() >= maxResults) break;
+                        
+                        Map<String, Object> suggestion = new HashMap<>();
+                        String stopName = cleanRdfValue(result.get("stopName"));
+                        String stopId = cleanRdfValue(result.get("stopId"));
+                        String latitude = cleanRdfValue(result.get("latitude"));
+                        String longitude = cleanRdfValue(result.get("longitude"));
+                        
+                        if (stopName == null || stopName.isEmpty()) continue;
+                        
+                        suggestion.put("name", stopName);
+                        suggestion.put("stopId", stopId);
+                        if (latitude != null && longitude != null) {
+                            try {
+                                suggestion.put("latitude", Double.parseDouble(latitude));
+                                suggestion.put("longitude", Double.parseDouble(longitude));
+                            } catch (NumberFormatException e) {
+                                // Ignore
+                            }
+                        }
+                        suggestions.add(suggestion);
+                    }
+                } catch (Exception e) {
+                    System.err.println("SPARQL query failed or timed out: " + e.getMessage());
+                    // Return empty list - no fallback stations
+                }
             }
             
             long duration = System.currentTimeMillis() - startTime;
@@ -1138,98 +1216,9 @@ public class TransportService {
             return suggestions;
         } catch (Exception e) {
             System.err.println("Error getting station suggestions: " + e.getMessage());
-            // Return fallback on error for better UX
-            return getFallbackStationSuggestions(query);
+            // Return empty list instead of fallback
+            return new ArrayList<>();
         }
-    }
-    
-    /**
-     * Provides fallback station suggestions when no GTFS data is loaded
-     * Common German train stations for testing
-     */
-    private List<Map<String, Object>> getFallbackStationSuggestions(String query) {
-        List<Map<String, Object>> fallback = new ArrayList<>();
-        String queryLower = query.toLowerCase();
-        
-        // Common German train stations
-        String[] stations = {
-            "Berlin Hauptbahnhof", "Berlin Hbf", "Berlin Ostbahnhof", "Berlin Südkreuz",
-            "München Hauptbahnhof", "München Hbf", "München Ost",
-            "Hamburg Hauptbahnhof", "Hamburg Hbf", "Hamburg-Altona",
-            "Frankfurt am Main Hauptbahnhof", "Frankfurt Hbf", "Frankfurt Flughafen",
-            "Köln Hauptbahnhof", "Köln Hbf", "Köln Messe/Deutz",
-            "Stuttgart Hauptbahnhof", "Stuttgart Hbf",
-            "Düsseldorf Hauptbahnhof", "Düsseldorf Hbf",
-            "Dortmund Hauptbahnhof", "Dortmund Hbf",
-            "Essen Hauptbahnhof", "Essen Hbf",
-            "Leipzig Hauptbahnhof", "Leipzig Hbf",
-            "Nürnberg Hauptbahnhof", "Nürnberg Hbf",
-            "Dresden Hauptbahnhof", "Dresden Hbf",
-            "Hannover Hauptbahnhof", "Hannover Hbf",
-            "Bremen Hauptbahnhof", "Bremen Hbf"
-        };
-        
-        for (String station : stations) {
-            if (station.toLowerCase().contains(queryLower)) {
-                Map<String, Object> suggestion = new HashMap<>();
-                suggestion.put("name", station);
-                suggestion.put("stopId", "fallback_" + station.replaceAll("\\s+", "_").toLowerCase());
-                
-                // Add approximate coordinates for major cities
-                if (station.contains("Berlin")) {
-                    suggestion.put("latitude", 52.5200);
-                    suggestion.put("longitude", 13.4050);
-                } else if (station.contains("München")) {
-                    suggestion.put("latitude", 48.1351);
-                    suggestion.put("longitude", 11.5820);
-                } else if (station.contains("Hamburg")) {
-                    suggestion.put("latitude", 53.5511);
-                    suggestion.put("longitude", 9.9937);
-                } else if (station.contains("Frankfurt")) {
-                    suggestion.put("latitude", 50.1109);
-                    suggestion.put("longitude", 8.6821);
-                } else if (station.contains("Köln")) {
-                    suggestion.put("latitude", 50.9375);
-                    suggestion.put("longitude", 6.9603);
-                } else if (station.contains("Stuttgart")) {
-                    suggestion.put("latitude", 48.7758);
-                    suggestion.put("longitude", 9.1829);
-                } else if (station.contains("Düsseldorf")) {
-                    suggestion.put("latitude", 51.2277);
-                    suggestion.put("longitude", 6.7735);
-                } else if (station.contains("Dortmund")) {
-                    suggestion.put("latitude", 51.5136);
-                    suggestion.put("longitude", 7.4653);
-                } else if (station.contains("Essen")) {
-                    suggestion.put("latitude", 51.4556);
-                    suggestion.put("longitude", 7.0116);
-                } else if (station.contains("Leipzig")) {
-                    suggestion.put("latitude", 51.3397);
-                    suggestion.put("longitude", 12.3731);
-                } else if (station.contains("Nürnberg")) {
-                    suggestion.put("latitude", 49.4521);
-                    suggestion.put("longitude", 11.0767);
-                } else if (station.contains("Dresden")) {
-                    suggestion.put("latitude", 51.0504);
-                    suggestion.put("longitude", 13.7373);
-                } else if (station.contains("Hannover")) {
-                    suggestion.put("latitude", 52.3759);
-                    suggestion.put("longitude", 9.7320);
-                } else if (station.contains("Bremen")) {
-                    suggestion.put("latitude", 53.0793);
-                    suggestion.put("longitude", 8.8017);
-                }
-                
-                fallback.add(suggestion);
-                
-                // Limit to 10 suggestions
-                if (fallback.size() >= 10) {
-                    break;
-                }
-            }
-        }
-        
-        return fallback;
     }
     
     /**
@@ -1344,6 +1333,95 @@ public class TransportService {
             System.err.println("Error getting departures: " + e.getMessage());
             e.printStackTrace();
             return new ArrayList<>();
+        }
+    }
+    
+    /**
+     * Get departures for a specific stop ID (more reliable than name matching)
+     * @param stopId GTFS stop ID
+     * @param stationName Station name (for logging)
+     * @return List of departures
+     */
+    public List<Map<String, Object>> getDeparturesForStopId(String stopId, String stationName) {
+        try {
+            System.out.println("Getting departures for stopId: " + stopId + " (station: " + stationName + ")");
+            
+            // Execute SPARQL query with timeout protection
+            List<Map<String, String>> sparqlResults;
+            try {
+                sparqlResults = sparqlInterface.queryDeparturesForStopId(stopId);
+                System.out.println("SPARQL query returned " + sparqlResults.size() + " results for stopId: " + stopId);
+            } catch (Exception e) {
+                System.err.println("SPARQL query failed: " + e.getMessage());
+                e.printStackTrace();
+                // Fallback to name-based query
+                return getDeparturesForStation(stationName);
+            }
+            
+            // If no results, try fallback to name-based query
+            if (sparqlResults == null || sparqlResults.isEmpty()) {
+                System.out.println("No departures found for stopId: " + stopId + ", trying name-based query");
+                return getDeparturesForStation(stationName);
+            }
+            
+            // Convert to expected format (same as getDeparturesForStation)
+            List<Map<String, Object>> departures = new ArrayList<>();
+            for (Map<String, String> result : sparqlResults) {
+                try {
+                Map<String, Object> departure = new HashMap<>();
+                
+                String line = cleanRdfValue(result.get("line"));
+                String routeId = cleanRdfValue(result.get("routeId"));
+                String tripId = cleanRdfValue(result.get("tripId"));
+                
+                // Use route ID as line if line is not available
+                if ((line == null || line.isEmpty()) && routeId != null) {
+                    line = routeId;
+                }
+                
+                departure.put("line", line != null ? line : "N/A");
+                departure.put("type", cleanRdfValue(result.get("type")));
+                departure.put("direction", cleanRdfValue(result.get("direction")));
+                
+                // Parse departure time (GTFS format: HH:MM:SS)
+                String plannedTime = cleanRdfValue(result.get("plannedTime"));
+                String actualTime = cleanRdfValue(result.get("actualTime"));
+                
+                // Use plannedTime if actualTime is not available
+                if (plannedTime != null && plannedTime.length() >= 5) {
+                    departure.put("plannedTime", plannedTime.substring(0, 5)); // HH:MM
+                } else {
+                    departure.put("plannedTime", "N/A");
+                }
+                
+                if (actualTime != null && actualTime.length() >= 5) {
+                    departure.put("actualTime", actualTime.substring(0, 5)); // HH:MM
+                } else {
+                    // Use plannedTime as actualTime if actualTime not available
+                    departure.put("actualTime", plannedTime != null && plannedTime.length() >= 5 ? plannedTime.substring(0, 5) : "N/A");
+                }
+                
+                departure.put("platform", "N/A"); // Platform not in stop_times
+                departure.put("delay", "0");
+                departure.put("stopName", cleanRdfValue(result.get("stopName")));
+                departure.put("stopId", cleanRdfValue(result.get("stopId")));
+                departure.put("tripId", tripId);
+                departure.put("routeId", routeId);
+                
+                departures.add(departure);
+                } catch (Exception e) {
+                    System.err.println("Error processing departure result: " + e.getMessage());
+                    // Continue with next result
+                }
+            }
+            
+            System.out.println("Returning " + departures.size() + " departures for stopId: " + stopId);
+            return departures;
+        } catch (Exception e) {
+            System.err.println("Error getting departures for stopId: " + e.getMessage());
+            e.printStackTrace();
+            // Fallback to name-based query
+            return getDeparturesForStation(stationName);
         }
     }
     

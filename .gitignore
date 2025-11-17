@@ -1,38 +1,192 @@
-# Build artifacts
-target/
+# ============================================
+# Build Artifacts & Compiled Files
+# ============================================
+
+# Java/Maven
+**/target/
 *.class
 *.jar
 *.war
 *.ear
+*.nar
+.mvn/
+mvnw
+mvnw.cmd
 
-# IDE
+# Node.js - Dependencies
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+.pnpm-debug.log*
+
+# Frontend Build Output
+client/dist/
+client/build/
+*.tsbuildinfo
+
+# ============================================
+# IDE & Editor Files
+# ============================================
+
+# IntelliJ IDEA
 .idea/
-.vscode/
 *.iml
-*.ipr
 *.iws
+*.ipr
+out/
 
-# Data directory (large files)
-data/gtfs/
-data/logs/*.log
-data/fuseki/
-gtfs/
+# Eclipse
+.classpath
+.project
+.settings/
+bin/
+.metadata
 
-# Fuseki setup (can be downloaded)
+# VS Code
+.vscode/
+*.code-workspace
+
+# NetBeans
+nbproject/
+nbbuild/
+dist/
+nbdist/
+.nb-gradle/
+
+# ============================================
+# OS Files
+# ============================================
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Linux
+*~
+.directory
+.Trash-*
+
+# ============================================
+# Logs & Runtime Files
+# ============================================
+
+# Log files
+*.log
+logs/
+**/*.log
+data/logs/
+
+# PID files
+*.pid
+pids/
+**/*.pid
+data/pids/
+
+# ============================================
+# Data & Database Files
+# ============================================
+
+# GTFS Data (large files, should be downloaded)
+data/gtfs/*.txt
+data/gtfs/*.zip
+data/gtfs/backup/
+!data/gtfs/.gitkeep
+
+# Fuseki Database & Runtime
+data/fuseki/system/
+data/fuseki/run/
 fuseki-setup/
 fuseki-setup/**
 
-# OS
-.DS_Store
-Thumbs.db
+# Realtime Data
+data/realtime/
+*.pb
 
-# Maven
-.mvn/wrapper/maven-wrapper.jar
+# ============================================
+# Temporary & Cache Files
+# ============================================
 
-# Logs
-*.log
+# Temporary files
+*.tmp
+*.temp
+*.swp
+*.swo
+.cache/
 
-# Slides (large PDFs)
-slides/
-slides/**
+# Package manager caches
+.npm/
+.yarn/
+.pnp/
+.pnp.js
 
+# ============================================
+# Environment & Config Files
+# ============================================
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+.env.development
+.env.production
+
+# Application secrets
+*.key
+*.pem
+*.cert
+secrets/
+
+# ============================================
+# Old & Backup Files
+# ============================================
+
+# Old files
+*.old
+*.bak
+*.backup
+
+# ============================================
+# Documentation Build Files
+# ============================================
+
+# Generated documentation
+docs/_build/
+site/
+
+# ============================================
+# Test Coverage
+# ============================================
+
+# Coverage reports
+coverage/
+*.lcov
+.nyc_output/
+
+# ============================================
+# Project Specific Exclusions
+# ============================================
+
+# Large PDF files in slides (optional - uncomment if needed)
+# slides/
+
+# Keep data directory structure but ignore contents
+!data/.gitkeep
+!data/gtfs/.gitkeep
+!data/fuseki/.gitkeep
+!data/logs/.gitkeep
+!data/pids/.gitkeep
+!data/realtime/.gitkeep
