@@ -69,10 +69,7 @@ export default function ServiceStatus({ darkMode, status }) {
 
   if (!status) {
     return (
-      <div className="panel" style={{ right: '16px', top: '50%', transform: 'translateY(-50%)', width: '384px' }}>
-        <h2>System Status</h2>
-        <div className="status-loading">Loading status...</div>
-      </div>
+      <div className="status-loading">Loading status...</div>
     )
   }
 
@@ -95,9 +92,8 @@ export default function ServiceStatus({ darkMode, status }) {
   )
 
   return (
-    <div className="panel" style={{ right: '16px', top: '50%', transform: 'translateY(-50%)', width: '384px' }} data-dark={darkMode}>
+    <div data-dark={darkMode}>
       <div className="status-header">
-        <h2>System Status</h2>
         <div className={`status-indicator ${allServicesReady ? 'ready' : 'starting'}`}>
           <span className="status-dot"></span>
           {allServicesReady ? 'All Ready' : 'Starting...'}
