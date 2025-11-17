@@ -6,13 +6,23 @@ export default function Autocomplete({ value, onChange, onSelect, disabled }) {
   const [selectedIndex, setSelectedIndex] = useState(-1)
   const [showDropdown, setShowDropdown] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [isFocused, setIsFocused] = useState(false)
   const timeoutRef = useRef(null)
+  const blurTimeoutRef = useRef(null)
   const cacheRef = useRef(new Map())
+  const containerRef = useRef(null)
 
   useEffect(() => {
     if (!value || value.length < 1) {
       setSuggestions([])
-      setShowDropdown(false)
+      if (!isFocused) {
+        setShowDropdown(false)
+      }
+      return
+    }
+
+    // Only fetch suggestions if input is focused
+    if (!isFocused) {
       return
     }
 
@@ -22,7 +32,9 @@ export default function Autocomplete({ value, onChange, onSelect, disabled }) {
     const cached = cacheRef.current.get(cacheKey)
     if (cached && Date.now() - cached.timestamp < 60000) {
       setSuggestions(cached.data)
-      setShowDropdown(true)
+      if (isFocused) {
+        setShowDropdown(true)
+      }
       return
     }
 
@@ -31,7 +43,9 @@ export default function Autocomplete({ value, onChange, onSelect, disabled }) {
       try {
         const data = await fetchSuggestions(value)
         setSuggestions(data)
-        setShowDropdown(true)
+        if (isFocused) {
+          setShowDropdown(true)
+        }
         cacheRef.current.set(cacheKey, { data, timestamp: Date.now() })
         if (cacheRef.current.size > 200) {
           const first = cacheRef.current.keys().next().value
@@ -48,7 +62,14 @@ export default function Autocomplete({ value, onChange, onSelect, disabled }) {
     return () => {
       if (timeoutRef.current) clearTimeout(timeoutRef.current)
     }
-  }, [value])
+  }, [value, isFocused])
+
+  // Cleanup blur timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current)
+    }
+  }, [])
 
   const handleKeyDown = (e) => {
     if (!showDropdown || suggestions.length === 0) return
@@ -73,20 +94,58 @@ export default function Autocomplete({ value, onChange, onSelect, disabled }) {
     onChange(suggestion.name)
     setShowDropdown(false)
     setSelectedIndex(-1)
+    setIsFocused(false)
   }
 
+  const handleFocus = () => {
+    setIsFocused(true)
+    if (blurTimeoutRef.current) {
+      clearTimeout(blurTimeoutRef.current)
+      blurTimeoutRef.current = null
+    }
+    if (value && suggestions.length > 0) {
+      setShowDropdown(true)
+    }
+  }
+
+  const handleBlur = () => {
+    setIsFocused(false)
+    // Delay hiding dropdown to allow click events on suggestions to fire
+    blurTimeoutRef.current = setTimeout(() => {
+      setShowDropdown(false)
+    }, 200)
+  }
+
+  // Hide dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (containerRef.current && !containerRef.current.contains(event.target)) {
+        setShowDropdown(false)
+        setIsFocused(false)
+      }
+    }
+
+    if (showDropdown) {
+      document.addEventListener('mousedown', handleClickOutside)
+      return () => {
+        document.removeEventListener('mousedown', handleClickOutside)
+      }
+    }
+  }, [showDropdown])
+
   return (
-    <div className="autocomplete-container">
+    <div className="autocomplete-container" ref={containerRef}>
       <input
         type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={handleKeyDown}
-        onFocus={() => value && setShowDropdown(true)}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
         disabled={disabled}
         placeholder={disabled ? 'Waiting for services...' : 'Search station...'}
       />
-      {showDropdown && (
+      {showDropdown && isFocused && (
         <div className="autocomplete-dropdown">
           {loading ? (
             <div className="autocomplete-item">Loading...</div>
