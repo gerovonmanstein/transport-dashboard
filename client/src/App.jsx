@@ -11,12 +11,15 @@ import { API_BASE_URL } from './utils/api'
 function App() {
   const [selectedStation, setSelectedStation] = useState(null)
   const [departures, setDepartures] = useState([])
+  const [departuresLoading, setDeparturesLoading] = useState(false)
+  const [departuresProgress, setDeparturesProgress] = useState(0)
   const [status, setStatus] = useState({ allServicesReady: false })
   const [darkMode, setDarkMode] = useState(localStorage.getItem('darkMode') === 'true')
   const [mapType, setMapType] = useState(localStorage.getItem('mapType') || 'street') // 'street' or 'railway'
   const [overlayView, setOverlayView] = useState('status') // 'departures' or 'status'
   const [userManuallyToggled, setUserManuallyToggled] = useState(false)
   const mapRef = useRef(null)
+  const progressIntervalRef = useRef(null)
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark-mode', darkMode)
@@ -39,9 +42,12 @@ function App() {
       // If services aren't ready, always show status (override manual toggle)
       setOverlayView('status')
       setUserManuallyToggled(false)
-    } else if (!userManuallyToggled) {
-      // If services are ready (filters unlocked) or station is selected, show departures (unless user manually toggled)
+    } else if (selectedStation && !userManuallyToggled) {
+      // If station is selected and services are ready, show departures
       setOverlayView('departures')
+    } else if (!selectedStation && !userManuallyToggled) {
+      // If no station selected, show status
+      setOverlayView('status')
     }
   }, [status.allServicesReady, selectedStation, userManuallyToggled])
 
@@ -58,7 +64,12 @@ function App() {
   }
 
   const handleStationSelect = (station) => {
+    if (!station || !station.name) {
+      console.error('Invalid station selected:', station)
+      return
+    }
     setSelectedStation(station)
+    setUserManuallyToggled(false) // Reset manual toggle when new station selected
     loadDepartures(station.name, station.stopId)
     if (mapRef.current && station.latitude && station.longitude) {
       mapRef.current.setView([station.latitude, station.longitude], 15)
@@ -67,6 +78,34 @@ function App() {
   }
 
   const loadDepartures = async (stationName, stopId) => {
+    setDeparturesLoading(true)
+    setDeparturesProgress(0)
+    setDepartures([])
+    
+    // Clear any existing progress interval
+    if (progressIntervalRef.current) {
+      clearInterval(progressIntervalRef.current)
+    }
+    
+    const progressKey = stopId || stationName
+    
+    // Start polling for progress
+    progressIntervalRef.current = setInterval(async () => {
+      try {
+        const progressRes = await fetch(`${API_BASE_URL}/departures/progress?key=${encodeURIComponent(progressKey)}`)
+        if (progressRes.ok) {
+          const progressData = await progressRes.json()
+          setDeparturesProgress(progressData.progress || 0)
+          if (!progressData.loading && progressIntervalRef.current) {
+            clearInterval(progressIntervalRef.current)
+            progressIntervalRef.current = null
+          }
+        }
+      } catch (e) {
+        // Ignore progress polling errors
+      }
+    }, 200) // Poll every 200ms
+    
     try {
       let url = `${API_BASE_URL}/departures?station=${encodeURIComponent(stationName)}`
       if (stopId) {
@@ -76,6 +115,7 @@ function App() {
       if (res.ok) {
         const data = await res.json()
         setDepartures(data)
+        setDeparturesProgress(100)
       } else {
         console.error('Failed to load departures:', res.status)
         setDepartures([])
@@ -83,8 +123,23 @@ function App() {
     } catch (error) {
       console.error('Error loading departures:', error)
       setDepartures([])
+    } finally {
+      setDeparturesLoading(false)
+      if (progressIntervalRef.current) {
+        clearInterval(progressIntervalRef.current)
+        progressIntervalRef.current = null
+      }
     }
   }
+  
+  // Cleanup interval on unmount
+  useEffect(() => {
+    return () => {
+      if (progressIntervalRef.current) {
+        clearInterval(progressIntervalRef.current)
+      }
+    }
+  }, [])
 
   return (
     <>
@@ -130,8 +185,13 @@ function App() {
           </button>
         </div>
         <div style={{ maxHeight: 'calc(85vh - 100px)', overflowY: 'auto' }}>
-          {overlayView === 'departures' && status.allServicesReady ? (
-            <Departures departures={departures} selectedStation={selectedStation} />
+          {overlayView === 'departures' && status.allServicesReady && selectedStation ? (
+            <Departures 
+              departures={departures} 
+              selectedStation={selectedStation}
+              loading={departuresLoading}
+              progress={departuresProgress}
+            />
           ) : (
             <ServiceStatus darkMode={darkMode} status={status} />
           )}

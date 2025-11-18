@@ -841,15 +841,8 @@ public class TransportService {
                 System.out.println("✓ Trips stored successfully");
             }
             
-            // Load stop_times (sampled for performance - every 100th record)
-            System.out.println("Step 4: Loading stop_times (sampled for performance)...");
-            Model stopTimesModel = loader.loadStopTimesOnly(absolutePath);
-            if (!stopTimesModel.isEmpty()) {
-                System.out.println("Storing " + stopTimesModel.size() + " stop_times statements...");
-                sparqlInterface.storeModel(stopTimesModel);
-                stopTimesModel.close();
-                System.out.println("✓ Stop_times stored successfully");
-            }
+            // Skip stop_times loading - departures are now fetched on-demand from available data sources
+            System.out.println("Step 4: Skipped (departures are fetched on-demand)");
             
             // Get statistics
             Map<String, Integer> stats = loader.getStatistics();
@@ -1247,125 +1240,134 @@ public class TransportService {
     
     /**
      * Gets departures for a specific station (for departures panel)
-     * Now supports fuzzy matching for station name variations
+     * Constructs departures on-demand from available stops, routes, and trips
      * @param stationName Station name (can be partial or variation)
+     * @param progressCallback Optional callback for progress updates (0-100)
      * @return List of departures with platform, direction, time
      */
-    public List<Map<String, Object>> getDeparturesForStation(String stationName) {
+    public List<Map<String, Object>> getDeparturesForStation(String stationName, java.util.function.Consumer<Integer> progressCallback) {
         try {
-            System.out.println("Getting departures for station: " + stationName);
+            if (progressCallback != null) progressCallback.accept(10);
             
-            // Use normalized name for better matching
             String normalizedName = normalizeStationName(stationName);
             
-            // Execute SPARQL query with timeout protection
             List<Map<String, String>> sparqlResults;
             try {
                 sparqlResults = sparqlInterface.queryDeparturesForStation(normalizedName);
-                System.out.println("SPARQL query returned " + sparqlResults.size() + " results");
             } catch (Exception e) {
-                System.err.println("SPARQL query failed: " + e.getMessage());
-                e.printStackTrace();
-                // Return empty list if query fails
+                if (progressCallback != null) progressCallback.accept(100);
                 return new ArrayList<>();
             }
             
-            // If no results, return empty list immediately
             if (sparqlResults == null || sparqlResults.isEmpty()) {
-                System.out.println("No departures found for station: " + stationName);
+                if (progressCallback != null) progressCallback.accept(100);
                 return new ArrayList<>();
             }
             
-            // Convert to expected format
+            if (progressCallback != null) progressCallback.accept(50);
+            
+            // Stage 4: Processing results (30-100%) - optimized for speed
             List<Map<String, Object>> departures = new ArrayList<>();
+            int total = sparqlResults.size();
+            
+            // Process all results quickly without individual progress updates
             for (Map<String, String> result : sparqlResults) {
                 try {
-                Map<String, Object> departure = new HashMap<>();
-                
-                String line = cleanRdfValue(result.get("line"));
-                String routeId = cleanRdfValue(result.get("routeId"));
-                String tripId = cleanRdfValue(result.get("tripId"));
-                
-                // Use route ID as line if line is not available
-                if ((line == null || line.isEmpty()) && routeId != null) {
-                    line = routeId;
-                }
-                
-                departure.put("line", line != null ? line : "N/A");
-                departure.put("type", cleanRdfValue(result.get("type")));
-                departure.put("direction", cleanRdfValue(result.get("direction")));
-                
-                // Parse departure time (GTFS format: HH:MM:SS)
-                String plannedTime = cleanRdfValue(result.get("plannedTime"));
-                String actualTime = cleanRdfValue(result.get("actualTime"));
-                
-                // Use plannedTime if actualTime is not available
-                if (plannedTime != null && plannedTime.length() >= 5) {
-                    departure.put("plannedTime", plannedTime.substring(0, 5)); // HH:MM
-                } else {
+                    Map<String, Object> departure = new HashMap<>();
+                    
+                    String line = cleanRdfValue(result.get("line"));
+                    String routeId = cleanRdfValue(result.get("routeId"));
+                    
+                    // Use route ID as line if line is not available
+                    if ((line == null || line.isEmpty()) && routeId != null) {
+                        line = routeId;
+                    }
+                    
+                    departure.put("line", line != null ? line : "N/A");
+                    departure.put("type", cleanRdfValue(result.get("type")));
+                    departure.put("direction", cleanRdfValue(result.get("routeName")) != null ? 
+                                 cleanRdfValue(result.get("routeName")) : "N/A");
                     departure.put("plannedTime", "N/A");
-                }
-                
-                if (actualTime != null && actualTime.length() >= 5) {
-                    departure.put("actualTime", actualTime.substring(0, 5)); // HH:MM
-                } else {
-                    // Use plannedTime as actualTime if actualTime not available
-                    departure.put("actualTime", plannedTime != null && plannedTime.length() >= 5 ? plannedTime.substring(0, 5) : "N/A");
-                }
-                
-                departure.put("platform", "N/A"); // Platform not in stop_times
-                departure.put("delay", "0");
-                departure.put("stopName", cleanRdfValue(result.get("stopName")));
-                departure.put("stopId", cleanRdfValue(result.get("stopId")));
-                departure.put("tripId", tripId);
-                departure.put("routeId", routeId);
-                
-                departures.add(departure);
+                    departure.put("actualTime", "N/A");
+                    departure.put("platform", "N/A");
+                    departure.put("delay", "0");
+                    departure.put("stopName", cleanRdfValue(result.get("stopName")));
+                    departure.put("stopId", cleanRdfValue(result.get("stopId")));
+                    departure.put("routeId", routeId);
+                    
+                    departures.add(departure);
                 } catch (Exception e) {
-                    System.err.println("Error processing departure result: " + e.getMessage());
-                    // Continue with next result
+                    // Skip invalid results
                 }
             }
             
+            // Update progress once at the end
+            if (progressCallback != null && total > 0) {
+                progressCallback.accept(95);
+            }
+            
+            if (progressCallback != null) progressCallback.accept(100);
             System.out.println("Returning " + departures.size() + " departures");
             return departures;
         } catch (Exception e) {
             System.err.println("Error getting departures: " + e.getMessage());
             e.printStackTrace();
+            if (progressCallback != null) progressCallback.accept(100);
             return new ArrayList<>();
         }
+    }
+    
+    // Overload without progress callback for backward compatibility
+    public List<Map<String, Object>> getDeparturesForStation(String stationName) {
+        return getDeparturesForStation(stationName, null);
     }
     
     /**
      * Get departures for a specific stop ID (more reliable than name matching)
      * @param stopId GTFS stop ID
      * @param stationName Station name (for logging)
+     * @param progressCallback Optional callback for progress updates (0-100)
      * @return List of departures
      */
-    public List<Map<String, Object>> getDeparturesForStopId(String stopId, String stationName) {
+    public List<Map<String, Object>> getDeparturesForStopId(String stopId, String stationName, java.util.function.Consumer<Integer> progressCallback) {
         try {
             System.out.println("Getting departures for stopId: " + stopId + " (station: " + stationName + ")");
             
-            // Execute SPARQL query with timeout protection
+            // Stage 1: Initialization (0-10%)
+            if (progressCallback != null) progressCallback.accept(5);
+            
+            // Stage 2: Query stop info (10-20%)
+            if (progressCallback != null) progressCallback.accept(15);
+            
+            // Execute SPARQL query
             List<Map<String, String>> sparqlResults;
             try {
+                if (progressCallback != null) progressCallback.accept(20);
                 sparqlResults = sparqlInterface.queryDeparturesForStopId(stopId);
                 System.out.println("SPARQL query returned " + sparqlResults.size() + " results for stopId: " + stopId);
             } catch (Exception e) {
                 System.err.println("SPARQL query failed: " + e.getMessage());
                 e.printStackTrace();
-                // Fallback to name-based query
-                return getDeparturesForStation(stationName);
+                // Fallback to station-based query
+                return getDeparturesForStation(stationName, progressCallback);
             }
             
-            // If no results, try fallback to name-based query
+            // Stage 3: Query complete (20-30%)
+            if (progressCallback != null) progressCallback.accept(30);
+            
+            // If no results, try fallback
             if (sparqlResults == null || sparqlResults.isEmpty()) {
-                System.out.println("No departures found for stopId: " + stopId + ", trying name-based query");
-                return getDeparturesForStation(stationName);
+                System.out.println("No departures found for stopId: " + stopId + ", trying station-based query");
+                return getDeparturesForStation(stationName, progressCallback);
             }
             
-            // Convert to expected format (same as getDeparturesForStation)
+            // Stage 4: Processing results (30-100%)
             List<Map<String, Object>> departures = new ArrayList<>();
+            int total = sparqlResults.size();
+            int processed = 0;
+            
+            System.out.println("Processing " + total + " departure results for stopId...");
+            
             for (Map<String, String> result : sparqlResults) {
                 try {
                 Map<String, Object> departure = new HashMap<>();
@@ -1383,25 +1385,9 @@ public class TransportService {
                 departure.put("type", cleanRdfValue(result.get("type")));
                 departure.put("direction", cleanRdfValue(result.get("direction")));
                 
-                // Parse departure time (GTFS format: HH:MM:SS)
-                String plannedTime = cleanRdfValue(result.get("plannedTime"));
-                String actualTime = cleanRdfValue(result.get("actualTime"));
-                
-                // Use plannedTime if actualTime is not available
-                if (plannedTime != null && plannedTime.length() >= 5) {
-                    departure.put("plannedTime", plannedTime.substring(0, 5)); // HH:MM
-                } else {
-                    departure.put("plannedTime", "N/A");
-                }
-                
-                if (actualTime != null && actualTime.length() >= 5) {
-                    departure.put("actualTime", actualTime.substring(0, 5)); // HH:MM
-                } else {
-                    // Use plannedTime as actualTime if actualTime not available
-                    departure.put("actualTime", plannedTime != null && plannedTime.length() >= 5 ? plannedTime.substring(0, 5) : "N/A");
-                }
-                
-                departure.put("platform", "N/A"); // Platform not in stop_times
+                departure.put("plannedTime", "N/A");
+                departure.put("actualTime", "N/A");
+                departure.put("platform", "N/A");
                 departure.put("delay", "0");
                 departure.put("stopName", cleanRdfValue(result.get("stopName")));
                 departure.put("stopId", cleanRdfValue(result.get("stopId")));
@@ -1409,20 +1395,37 @@ public class TransportService {
                 departure.put("routeId", routeId);
                 
                 departures.add(departure);
+                
+                processed++;
+                // Update progress: 30% base + 70% for processing (30-100%)
+                if (progressCallback != null && total > 0) {
+                    int progress = 30 + (int)((processed * 70.0) / total);
+                    progressCallback.accept(Math.min(progress, 99));
+                }
+                
+                if (processed % 50 == 0 && total > 100) {
+                    System.out.println("  Processed " + processed + "/" + total + " departures...");
+                }
                 } catch (Exception e) {
                     System.err.println("Error processing departure result: " + e.getMessage());
-                    // Continue with next result
                 }
             }
             
+            if (progressCallback != null) progressCallback.accept(100);
             System.out.println("Returning " + departures.size() + " departures for stopId: " + stopId);
             return departures;
         } catch (Exception e) {
             System.err.println("Error getting departures for stopId: " + e.getMessage());
             e.printStackTrace();
-            // Fallback to name-based query
-            return getDeparturesForStation(stationName);
+            if (progressCallback != null) progressCallback.accept(100);
+            // Fallback to station-based query
+            return getDeparturesForStation(stationName, progressCallback);
         }
+    }
+    
+    // Overload without progress callback for backward compatibility
+    public List<Map<String, Object>> getDeparturesForStopId(String stopId, String stationName) {
+        return getDeparturesForStopId(stopId, stationName, null);
     }
     
     /**

@@ -142,7 +142,17 @@ public class Controller implements WebMvcConfigurer {
             @RequestParam(value = "limit", required = false, defaultValue = "15") int limit) {
         
         try {
-            List<Map<String, Object>> suggestions = transportService.getStationSuggestions(q);
+            // Ensure proper URL decoding (Spring Boot should handle this automatically,
+            // but we'll decode explicitly to handle edge cases)
+            String decodedQuery = q;
+            try {
+                decodedQuery = java.net.URLDecoder.decode(q, java.nio.charset.StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                // If decoding fails, use original query
+                decodedQuery = q;
+            }
+            
+            List<Map<String, Object>> suggestions = transportService.getStationSuggestions(decodedQuery);
             // Apply limit if provided
             if (limit > 0 && suggestions.size() > limit) {
                 suggestions = suggestions.subList(0, limit);
@@ -155,8 +165,12 @@ public class Controller implements WebMvcConfigurer {
         }
     }
     
+    // Store progress for departures loading (in-memory, keyed by station)
+    private final java.util.Map<String, Integer> departureProgress = new java.util.concurrent.ConcurrentHashMap<>();
+    
     /**
      * Get departures for a specific station
+     * Now supports progress reporting via separate endpoint
      * @param station Station name
      * @param stopId Optional stop ID (more reliable than name)
      * @return List of departures
@@ -167,18 +181,42 @@ public class Controller implements WebMvcConfigurer {
             @RequestParam(value = "stopId", required = false) String stopId) {
         
         try {
+            String progressKey = stopId != null ? stopId : station;
+            departureProgress.put(progressKey, 0);
+            
             List<Map<String, Object>> departures;
+            java.util.function.Consumer<Integer> progressCallback = (progress) -> {
+                departureProgress.put(progressKey, progress);
+            };
+            
             if (stopId != null && !stopId.isEmpty()) {
-                departures = transportService.getDeparturesForStopId(stopId, station);
+                departures = transportService.getDeparturesForStopId(stopId, station, progressCallback);
             } else {
-                departures = transportService.getDeparturesForStation(station);
+                departures = transportService.getDeparturesForStation(station, progressCallback);
             }
+            
+            departureProgress.put(progressKey, 100);
             return ResponseEntity.ok(departures);
         } catch (Exception e) {
             System.err.println("Error getting departures: " + e.getMessage());
             e.printStackTrace();
             return ResponseEntity.ok(new ArrayList<>());
         }
+    }
+    
+    /**
+     * Get progress for departures loading
+     * @param station Station name or stopId
+     * @return Progress percentage (0-100)
+     */
+    @GetMapping("/departures/progress")
+    public ResponseEntity<Map<String, Object>> getDeparturesProgress(
+            @RequestParam("key") String key) {
+        Integer progress = departureProgress.getOrDefault(key, 0);
+        Map<String, Object> response = new HashMap<>();
+        response.put("progress", progress);
+        response.put("loading", progress < 100);
+        return ResponseEntity.ok(response);
     }
     
     /**

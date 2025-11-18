@@ -67,7 +67,9 @@ test_endpoint "GTFS Stats" "$API_BASE/gtfs-stats" "200"
 echo ""
 echo "2. Testing Autocomplete"
 echo "----------------------"
-test_json_response "Autocomplete: München" "$API_BASE/autocomplete?q=München&limit=5"
+# Properly URL-encode the query parameters
+MUNCHEN_ENCODED=$(python3 -c "from urllib.parse import quote; print(quote('München'))" 2>/dev/null || echo "M%C3%BCnchen")
+test_json_response "Autocomplete: München" "$API_BASE/autocomplete?q=$MUNCHEN_ENCODED&limit=5"
 test_json_response "Autocomplete: Berlin" "$API_BASE/autocomplete?q=Berlin&limit=5"
 test_json_response "Autocomplete: Frankfurt" "$API_BASE/autocomplete?q=Frankfurt&limit=5"
 

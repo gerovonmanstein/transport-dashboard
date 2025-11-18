@@ -499,8 +499,16 @@ public class GtfsLoader {
         String ns = baseUri + "#";
         stopTimesModel.setNsPrefix("transport", ns);
         stopTimesModel.setNsPrefix("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#");
+        stopTimesModel.setNsPrefix("rdfs", "http://www.w3.org/2000/01/rdf-schema#");
+        
+        // Reset counter before loading stop_times to get accurate count
+        stopTimesLoaded = 0;
         
         loadStopTimesIntoModel(dir.resolve("stop_times.txt"), stopTimesModel);
+        
+        System.out.println("Stop times model contains " + stopTimesModel.size() + " RDF statements");
+        System.out.println("Stop times loaded count: " + stopTimesLoaded);
+        
         return stopTimesModel;
     }
     
@@ -787,12 +795,13 @@ public class GtfsLoader {
                 batchCount++;
                 
                 if (batchCount % 100000 == 0) {
-                    System.out.println("  Processed " + batchCount + " stop times (sampled)...");
+                    System.out.println("  Processed " + batchCount + " stop times (sampled), loaded " + stopTimesLoaded + " departures...");
                 }
             }
         }
         
-        System.out.println("Loaded " + stopTimesLoaded + " stop times (sampled)");
+        System.out.println("Loaded " + stopTimesLoaded + " stop times (sampled) as " + stopTimesLoaded + " departure resources");
+        System.out.println("Model now contains " + targetModel.size() + " statements");
     }
     
     public Map<String, Integer> getStatistics() {
