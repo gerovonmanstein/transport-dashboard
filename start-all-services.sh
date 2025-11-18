@@ -242,6 +242,13 @@ if check_port 8080; then
     echo "   ${YELLOW}⚠ Port 8080 already in use${NC}"
 else
     cd server
+    # Ensure kg-pipeline dependency is installed
+    cd "$PROJECT_DIR/kg-pipeline"
+    if [ ! -f "target/kg-pipeline-1.0-SNAPSHOT.jar" ]; then
+        echo "   Installing kg-pipeline dependency..."
+        mvn clean install -DskipTests -q > "$LOGS_DIR/kg-pipeline-install.log" 2>&1 || true
+    fi
+    cd "$PROJECT_DIR/server"
     # Ensure Maven dependencies are available
     if [ ! -d "target" ] || [ ! -f "target/classes/com/transport/server/Application.class" ]; then
         echo "   Compiling server (first time setup)..."

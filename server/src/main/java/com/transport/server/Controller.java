@@ -178,7 +178,9 @@ public class Controller implements WebMvcConfigurer {
     @GetMapping("/departures")
     public ResponseEntity<List<Map<String, Object>>> getDepartures(
             @RequestParam("station") String station,
-            @RequestParam(value = "stopId", required = false) String stopId) {
+            @RequestParam(value = "stopId", required = false) String stopId,
+            @RequestParam(value = "limit", required = false, defaultValue = "10") int limit,
+            @RequestParam(value = "offset", required = false, defaultValue = "0") int offset) {
         
         try {
             String progressKey = stopId != null ? stopId : station;
@@ -190,9 +192,9 @@ public class Controller implements WebMvcConfigurer {
             };
             
             if (stopId != null && !stopId.isEmpty()) {
-                departures = transportService.getDeparturesForStopId(stopId, station, progressCallback);
+                departures = transportService.getDeparturesForStopId(stopId, station, limit, offset, progressCallback);
             } else {
-                departures = transportService.getDeparturesForStation(station, progressCallback);
+                departures = transportService.getDeparturesForStation(station, limit, offset, progressCallback);
             }
             
             departureProgress.put(progressKey, 100);

@@ -1,15 +1,22 @@
 import { useState } from 'react'
 import Autocomplete from './Autocomplete'
 
-export default function Filters({ onStationSelect, servicesReady, darkMode }) {
+export default function Filters({ 
+  onStationSelect, 
+  servicesReady, 
+  darkMode,
+  transportType,
+  timeRange,
+  onTransportTypeChange,
+  onTimeRangeChange,
+  onApply
+}) {
   const [station, setStation] = useState('')
-  const [transportType, setTransportType] = useState('')
-  const [timeRange, setTimeRange] = useState('1h')
 
   const handleClear = () => {
     setStation('')
-    setTransportType('')
-    setTimeRange('1h')
+    if (onTransportTypeChange) onTransportTypeChange('')
+    if (onTimeRangeChange) onTimeRangeChange('1h')
   }
 
   return (
@@ -32,8 +39,12 @@ export default function Filters({ onStationSelect, servicesReady, darkMode }) {
       <div className="input-group">
         <label>Transport Type:</label>
         <select 
-          value={transportType} 
-          onChange={(e) => setTransportType(e.target.value)}
+          value={transportType || ''} 
+          onChange={(e) => {
+            if (onTransportTypeChange) {
+              onTransportTypeChange(e.target.value)
+            }
+          }}
           disabled={!servicesReady}
         >
           <option value="">All Types</option>
@@ -47,8 +58,12 @@ export default function Filters({ onStationSelect, servicesReady, darkMode }) {
       <div className="input-group">
         <label>Time Range:</label>
         <select 
-          value={timeRange} 
-          onChange={(e) => setTimeRange(e.target.value)}
+          value={timeRange || '1h'} 
+          onChange={(e) => {
+            if (onTimeRangeChange) {
+              onTimeRangeChange(e.target.value)
+            }
+          }}
           disabled={!servicesReady}
         >
           <option value="1h">Next Hour</option>
@@ -59,8 +74,42 @@ export default function Filters({ onStationSelect, servicesReady, darkMode }) {
       </div>
 
       <div style={{ display: 'flex', gap: '8px', marginTop: '16px' }}>
-        <button className="btn btn-primary" style={{ flex: 1 }} onClick={handleClear}>
+        <button 
+          className="btn" 
+          style={{ 
+            flex: 1,
+            background: darkMode ? 'rgba(255, 255, 255, 0.1)' : '#f3f4f6',
+            color: darkMode ? '#9ca3af' : '#6b7280',
+            border: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.2)' : '#d1d5db'}`,
+            cursor: servicesReady ? 'pointer' : 'not-allowed'
+          }} 
+          onClick={handleClear}
+          disabled={!servicesReady}
+          onMouseEnter={(e) => {
+            if (servicesReady) {
+              e.target.style.background = darkMode ? 'rgba(255, 255, 255, 0.15)' : '#e5e7eb'
+            }
+          }}
+          onMouseLeave={(e) => {
+            if (servicesReady) {
+              e.target.style.background = darkMode ? 'rgba(255, 255, 255, 0.1)' : '#f3f4f6'
+            }
+          }}
+        >
           Clear
+        </button>
+        <button 
+          className="btn btn-primary" 
+          style={{ 
+            flex: 1,
+            background: darkMode ? '#0065BD' : '#0065BD',
+            color: '#ffffff',
+            border: 'none'
+          }} 
+          onClick={onApply}
+          disabled={!servicesReady}
+        >
+          Apply
         </button>
       </div>
     </div>

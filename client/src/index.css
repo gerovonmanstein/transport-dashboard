@@ -110,17 +110,13 @@ body {
 }
 
 .departure-item {
-  padding: 16px;
-  margin-bottom: 12px;
-  background: white;
-  border: 2px solid #e5e7eb;
-  border-radius: 8px;
+  /* Styles are now applied inline in the component for dynamic color coding */
   transition: all 0.2s;
 }
 
 .departure-item:hover {
-  border-color: #0065BD;
-  box-shadow: 0 4px 12px rgba(0, 101, 189, 0.2);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  transform: translateY(-1px);
 }
 
 .btn {

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import Map from './components/Map'
 import Filters from './components/Filters'
 import Departures from './components/Departures'
@@ -11,13 +11,19 @@ import { API_BASE_URL } from './utils/api'
 function App() {
   const [selectedStation, setSelectedStation] = useState(null)
   const [departures, setDepartures] = useState([])
+  const [filteredDepartures, setFilteredDepartures] = useState([])
   const [departuresLoading, setDeparturesLoading] = useState(false)
   const [departuresProgress, setDeparturesProgress] = useState(0)
+  const [departuresOffset, setDeparturesOffset] = useState(0)
+  const [hasMoreDepartures, setHasMoreDepartures] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [status, setStatus] = useState({ allServicesReady: false })
   const [darkMode, setDarkMode] = useState(localStorage.getItem('darkMode') === 'true')
   const [mapType, setMapType] = useState(localStorage.getItem('mapType') || 'street') // 'street' or 'railway'
   const [overlayView, setOverlayView] = useState('status') // 'departures' or 'status'
   const [userManuallyToggled, setUserManuallyToggled] = useState(false)
+  const [transportTypeFilter, setTransportTypeFilter] = useState('')
+  const [timeRangeFilter, setTimeRangeFilter] = useState('1h')
   const mapRef = useRef(null)
   const progressIntervalRef = useRef(null)
 
@@ -77,10 +83,16 @@ function App() {
     }
   }
 
-  const loadDepartures = async (stationName, stopId) => {
-    setDeparturesLoading(true)
-    setDeparturesProgress(0)
-    setDepartures([])
+  const loadDepartures = async (stationName, stopId, offset = 0, append = false) => {
+    if (!append) {
+      setDeparturesLoading(true)
+      setDeparturesProgress(0)
+      setDepartures([])
+      setDeparturesOffset(0)
+      setHasMoreDepartures(false)
+    } else {
+      setLoadingMore(true)
+    }
     
     // Clear any existing progress interval
     if (progressIntervalRef.current) {
@@ -88,47 +100,123 @@ function App() {
     }
     
     const progressKey = stopId || stationName
+    const limit = 10 // Load 10 entries at a time
     
-    // Start polling for progress
-    progressIntervalRef.current = setInterval(async () => {
-      try {
-        const progressRes = await fetch(`${API_BASE_URL}/departures/progress?key=${encodeURIComponent(progressKey)}`)
-        if (progressRes.ok) {
-          const progressData = await progressRes.json()
-          setDeparturesProgress(progressData.progress || 0)
-          if (!progressData.loading && progressIntervalRef.current) {
-            clearInterval(progressIntervalRef.current)
-            progressIntervalRef.current = null
+    // Start polling for progress (only for initial load)
+    if (!append) {
+      progressIntervalRef.current = setInterval(async () => {
+        try {
+          const progressRes = await fetch(`${API_BASE_URL}/departures/progress?key=${encodeURIComponent(progressKey)}`)
+          if (progressRes.ok) {
+            const progressData = await progressRes.json()
+            setDeparturesProgress(progressData.progress || 0)
+            if (!progressData.loading && progressIntervalRef.current) {
+              clearInterval(progressIntervalRef.current)
+              progressIntervalRef.current = null
+            }
           }
+        } catch (e) {
+          // Ignore progress polling errors
         }
-      } catch (e) {
-        // Ignore progress polling errors
-      }
-    }, 200) // Poll every 200ms
+      }, 200) // Poll every 200ms
+    }
     
     try {
-      let url = `${API_BASE_URL}/departures?station=${encodeURIComponent(stationName)}`
+      let url = `${API_BASE_URL}/departures?station=${encodeURIComponent(stationName)}&limit=${limit}&offset=${offset}`
       if (stopId) {
         url += `&stopId=${encodeURIComponent(stopId)}`
       }
       const res = await fetch(url)
       if (res.ok) {
         const data = await res.json()
-        setDepartures(data)
-        setDeparturesProgress(100)
+        if (append) {
+          setDepartures(prev => [...prev, ...data])
+          setDeparturesOffset(prev => prev + data.length)
+        } else {
+          setDepartures(data)
+          setDeparturesOffset(data.length)
+        }
+        // Check if there might be more results
+        setHasMoreDepartures(data.length === limit)
+        if (!append) {
+          setDeparturesProgress(100)
+        }
+        // Filters will be applied via useEffect when departures state updates
       } else {
         console.error('Failed to load departures:', res.status)
-        setDepartures([])
+        if (!append) {
+          setDepartures([])
+        }
       }
     } catch (error) {
       console.error('Error loading departures:', error)
-      setDepartures([])
-    } finally {
-      setDeparturesLoading(false)
-      if (progressIntervalRef.current) {
-        clearInterval(progressIntervalRef.current)
-        progressIntervalRef.current = null
+      if (!append) {
+        setDepartures([])
       }
+    } finally {
+      if (!append) {
+        setDeparturesLoading(false)
+        if (progressIntervalRef.current) {
+          clearInterval(progressIntervalRef.current)
+          progressIntervalRef.current = null
+        }
+      } else {
+        setLoadingMore(false)
+      }
+    }
+  }
+  
+  const loadMoreDepartures = () => {
+    if (selectedStation && hasMoreDepartures && !loadingMore) {
+      loadDepartures(selectedStation.name, selectedStation.stopId, departuresOffset, true)
+    }
+  }
+  
+  // Apply filters function
+  const applyFilters = useCallback((departuresToFilter, transportType, timeRange) => {
+    let filtered = [...departuresToFilter]
+    
+    // Filter by transport type
+    if (transportType && transportType !== '') {
+      const typeMap = {
+        'train': ['Train', 'train', 'rail'],
+        'bus': ['Bus', 'bus'],
+        'tram': ['Tram', 'tram'],
+        'subway': ['Subway', 'subway']
+      }
+      const allowedTypes = typeMap[transportType.toLowerCase()] || []
+      if (allowedTypes.length > 0) {
+        filtered = filtered.filter(dep => {
+          const depType = (dep.type || '').toLowerCase()
+          return allowedTypes.some(allowed => depType.includes(allowed.toLowerCase()))
+        })
+      }
+    }
+    
+    // Filter by time range (for now, we don't have actual times, so this is a placeholder)
+    // When times are available, filter based on plannedTime/actualTime
+    // For now, just apply the filter structure
+    
+    setFilteredDepartures(filtered)
+  }, [])
+  
+  // Apply filters immediately when filter values or departures change
+  useEffect(() => {
+    if (departures.length > 0) {
+      applyFilters(departures, transportTypeFilter, timeRangeFilter)
+    } else {
+      setFilteredDepartures([])
+    }
+  }, [departures, transportTypeFilter, timeRangeFilter, applyFilters])
+  
+  // Handle filter apply button
+  const handleApplyFilters = () => {
+    if (selectedStation) {
+      // Reload departures with current filters
+      loadDepartures(selectedStation.name, selectedStation.stopId)
+    } else if (departures.length > 0) {
+      // Just reapply filters to existing departures
+      applyFilters(departures, transportTypeFilter, timeRangeFilter)
     }
   }
   
@@ -144,13 +232,21 @@ function App() {
   return (
     <>
       <Map ref={mapRef} darkMode={darkMode} mapType={mapType} onStationSelect={handleStationSelect} />
-      <TopBar stationName={selectedStation?.name || 'Select a Station'} darkMode={darkMode} />
+      <TopBar 
+        stationName={selectedStation?.name || (status.allServicesReady ? 'Select a Station' : 'Waiting for services...')} 
+        darkMode={darkMode} 
+      />
       <DarkModeToggle darkMode={darkMode} onToggle={() => setDarkMode(!darkMode)} />
       <MapTypeToggle mapType={mapType} darkMode={darkMode} onToggle={() => setMapType(mapType === 'street' ? 'railway' : 'street')} />
       <Filters 
         onStationSelect={handleStationSelect}
         servicesReady={status.allServicesReady}
         darkMode={darkMode}
+        transportType={transportTypeFilter}
+        timeRange={timeRangeFilter}
+        onTransportTypeChange={setTransportTypeFilter}
+        onTimeRangeChange={setTimeRangeFilter}
+        onApply={handleApplyFilters}
       />
       <div className="panel" style={{ right: '16px', top: '50%', transform: 'translateY(-50%)', width: '384px' }} data-dark={darkMode}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', position: 'relative' }}>
@@ -185,16 +281,19 @@ function App() {
           </button>
         </div>
         <div style={{ maxHeight: 'calc(85vh - 100px)', overflowY: 'auto' }}>
-          {overlayView === 'departures' && status.allServicesReady && selectedStation ? (
-            <Departures 
-              departures={departures} 
-              selectedStation={selectedStation}
-              loading={departuresLoading}
-              progress={departuresProgress}
-            />
-          ) : (
-            <ServiceStatus darkMode={darkMode} status={status} />
-          )}
+              {overlayView === 'departures' && status.allServicesReady && selectedStation ? (
+                <Departures
+                  departures={filteredDepartures}
+                  selectedStation={selectedStation}
+                  loading={departuresLoading}
+                  progress={departuresProgress}
+                  hasMore={hasMoreDepartures}
+                  loadingMore={loadingMore}
+                  onLoadMore={loadMoreDepartures}
+                />
+              ) : (
+                <ServiceStatus darkMode={darkMode} status={status} />
+              )}
         </div>
       </div>
     </>

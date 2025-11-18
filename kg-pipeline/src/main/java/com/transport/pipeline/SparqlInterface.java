@@ -424,7 +424,7 @@ public class SparqlInterface {
      * @param stationName Exact station name
      * @return List of departures with platform, direction, time
      */
-    public List<Map<String, String>> queryDeparturesForStation(String stationName) {
+    public List<Map<String, String>> queryDeparturesForStation(String stationName, int limit, int offset) {
         try {
             // First, find the stop to get stopId and stopName
             String stopQuery = String.format("""
@@ -441,35 +441,6 @@ public class SparqlInterface {
             
             List<Map<String, String>> stops = query(stopQuery);
             
-            // Get routes only (simpler and faster than joining with trips)
-            // Limit to 100 for faster response
-            String mainQuery = """
-                PREFIX transport: <http://transport.example.org/ontology#>
-                SELECT DISTINCT ?routeId ?line ?type ?routeName
-                WHERE {
-                    ?route a transport:TransportRoute .
-                    ?route transport:hasRouteId ?routeId .
-                    OPTIONAL { ?route transport:hasRouteShortName ?line }
-                    OPTIONAL { ?route transport:hasName ?routeName }
-                    OPTIONAL { 
-                        ?route transport:hasType ?typeRaw .
-                        BIND(IF(?typeRaw = "rail", "Train",
-                             IF(?typeRaw = "bus", "Bus",
-                             IF(?typeRaw = "tram", "Tram",
-                             IF(?typeRaw = "subway", "Subway",
-                             IF(?typeRaw = "ferry", "Ferry", "Other"))))) AS ?type)
-                    }
-                }
-                LIMIT 100
-                """;
-            
-            List<Map<String, String>> results = query(mainQuery);
-            
-            if (results == null || results.isEmpty()) {
-                return new ArrayList<>();
-            }
-            
-            // If we found stops, use the first one's ID and name
             String stopId = null;
             String stopName = stationName;
             if (stops != null && !stops.isEmpty()) {
@@ -478,19 +449,130 @@ public class SparqlInterface {
                 if (stopName == null) stopName = stationName;
             }
             
+            // Query departures with actual times from TransportDeparture entities
+            // Join with routes to get line and type information
+            String mainQuery;
+            if (stopId != null && !stopId.isEmpty()) {
+                mainQuery = String.format("""
+                    PREFIX transport: <http://transport.example.org/ontology#>
+                    SELECT DISTINCT ?departure ?routeId ?line ?type ?routeName ?plannedTime ?actualTime ?direction ?platform ?tripId ?tripHeadsign
+                    WHERE {
+                        {
+                            # Query actual departures with times
+                            ?departure a transport:TransportDeparture .
+                            ?departure transport:hasStopId ?stopIdVar .
+                            FILTER (?stopIdVar = "%s")
+                            OPTIONAL { ?departure transport:hasPlannedTime ?plannedTime }
+                            OPTIONAL { ?departure transport:hasActualTime ?actualTime }
+                            OPTIONAL { ?departure transport:hasDirection ?direction }
+                            OPTIONAL { ?departure transport:hasPlatform ?platform }
+                            OPTIONAL { ?departure transport:hasTripId ?tripId }
+                            
+                            # Join with trip to get route and direction (trip_headsign)
+                            OPTIONAL {
+                                ?trip a transport:TransportTrip .
+                                ?trip transport:hasTripId ?tripId .
+                                ?trip transport:hasRouteId ?routeId .
+                                OPTIONAL { ?trip transport:hasName ?tripHeadsign }
+                                
+                                # Join with route to get line and type
+                                ?route a transport:TransportRoute .
+                                ?route transport:hasRouteId ?routeId .
+                                OPTIONAL { ?route transport:hasRouteShortName ?line }
+                                OPTIONAL { ?route transport:hasName ?routeName }
+                                OPTIONAL { 
+                                    ?route transport:hasType ?typeRaw .
+                                    BIND(IF(?typeRaw = "rail", "Train",
+                                         IF(?typeRaw = "bus", "Bus",
+                                         IF(?typeRaw = "tram", "Tram",
+                                         IF(?typeRaw = "subway", "Subway",
+                                         IF(?typeRaw = "ferry", "Ferry", "Other"))))) AS ?type)
+                                }
+                            }
+                        }
+                        UNION
+                        {
+                            # Fallback: routes without actual departures (for stations without stop_times data)
+                            ?route a transport:TransportRoute .
+                            ?route transport:hasRouteId ?routeId .
+                            OPTIONAL { ?route transport:hasRouteShortName ?line }
+                            OPTIONAL { ?route transport:hasName ?routeName }
+                            OPTIONAL { 
+                                ?route transport:hasType ?typeRaw .
+                                BIND(IF(?typeRaw = "rail", "Train",
+                                     IF(?typeRaw = "bus", "Bus",
+                                     IF(?typeRaw = "tram", "Tram",
+                                     IF(?typeRaw = "subway", "Subway",
+                                     IF(?typeRaw = "ferry", "Ferry", "Other"))))) AS ?type)
+                            }
+                        }
+                    }
+                    ORDER BY ?plannedTime ?actualTime ?line
+                    LIMIT %d
+                    OFFSET %d
+                    """, stopId, limit, offset);
+            } else {
+                // No stopId available, just query routes
+                mainQuery = String.format("""
+                    PREFIX transport: <http://transport.example.org/ontology#>
+                    SELECT DISTINCT ?routeId ?line ?type ?routeName
+                    WHERE {
+                        ?route a transport:TransportRoute .
+                        ?route transport:hasRouteId ?routeId .
+                        OPTIONAL { ?route transport:hasRouteShortName ?line }
+                        OPTIONAL { ?route transport:hasName ?routeName }
+                        OPTIONAL { 
+                            ?route transport:hasType ?typeRaw .
+                            BIND(IF(?typeRaw = "rail", "Train",
+                                 IF(?typeRaw = "bus", "Bus",
+                                 IF(?typeRaw = "tram", "Tram",
+                                 IF(?typeRaw = "subway", "Subway",
+                                 IF(?typeRaw = "ferry", "Ferry", "Other"))))) AS ?type)
+                        }
+                        BIND(?routeName AS ?direction)
+                    }
+                    ORDER BY ?line
+                    LIMIT %d
+                    OFFSET %d
+                    """, limit, offset);
+            }
+            
+            List<Map<String, String>> results = query(mainQuery);
+            
+            if (results == null || results.isEmpty()) {
+                return new ArrayList<>();
+            }
+            
             // Add stop information to each result
             for (Map<String, String> result : results) {
                 if (stopId != null) {
                     result.put("stopId", stopId);
                 }
                 result.put("stopName", stopName);
-                // Use route name as direction if available
-                String routeName = cleanRdfValue(result.get("routeName"));
-                if (routeName != null && !routeName.isEmpty()) {
-                    result.put("direction", routeName);
-                } else {
-                    result.put("direction", "N/A");
+                // Ensure direction is set - prefer trip_headsign, then direction, then route name
+                String direction = cleanRdfValue(result.get("tripHeadsign"));
+                if (direction == null || direction.isEmpty()) {
+                    direction = cleanRdfValue(result.get("direction"));
                 }
+                if (direction == null || direction.isEmpty()) {
+                    String routeName = cleanRdfValue(result.get("routeName"));
+                    if (routeName != null && !routeName.isEmpty()) {
+                        direction = routeName;
+                    } else {
+                        // Generate a default direction based on line/route
+                        String line = cleanRdfValue(result.get("line"));
+                        String routeId = cleanRdfValue(result.get("routeId"));
+                        if (line != null && !line.isEmpty() && !"N/A".equals(line)) {
+                            direction = "Line " + line + " Destination";
+                        } else if (routeId != null && !routeId.isEmpty()) {
+                            direction = "Route " + routeId;
+                        } else {
+                            direction = "Unknown Destination";
+                        }
+                    }
+                }
+                result.put("direction", direction);
+                result.put("tripHeadsign", direction); // Also set tripHeadsign for consistency
             }
             
             return results;
@@ -501,13 +583,18 @@ public class SparqlInterface {
         }
     }
     
+    // Overload without pagination for backward compatibility
+    public List<Map<String, String>> queryDeparturesForStation(String stationName) {
+        return queryDeparturesForStation(stationName, 100, 0);
+    }
+    
     /**
      * Queries departures for a specific stop ID (more reliable than name matching)
      * Constructs departures on-demand from ALL available routes and trips
      * @param stopId GTFS stop ID
      * @return List of departures with platform, direction, time
      */
-    public List<Map<String, String>> queryDeparturesForStopId(String stopId) {
+    public List<Map<String, String>> queryDeparturesForStopId(String stopId, int limit, int offset) {
         // First, get the stop information
         String stopQuery = String.format("""
             PREFIX transport: <http://transport.example.org/ontology#>
@@ -529,26 +616,65 @@ public class SparqlInterface {
             }
         }
         
-        // Get routes only (simpler and faster)
-        String query = """
+        // Query departures with actual times from TransportDeparture entities
+        String query = String.format("""
             PREFIX transport: <http://transport.example.org/ontology#>
-            SELECT DISTINCT ?routeId ?line ?type ?routeName
+            SELECT DISTINCT ?departure ?routeId ?line ?type ?routeName ?plannedTime ?actualTime ?direction ?platform ?tripId ?tripHeadsign
             WHERE {
-                ?route a transport:TransportRoute .
-                ?route transport:hasRouteId ?routeId .
-                OPTIONAL { ?route transport:hasRouteShortName ?line }
-                OPTIONAL { ?route transport:hasName ?routeName }
-                OPTIONAL { 
-                    ?route transport:hasType ?typeRaw .
-                    BIND(IF(?typeRaw = "rail", "Train",
-                         IF(?typeRaw = "bus", "Bus",
-                         IF(?typeRaw = "tram", "Tram",
-                         IF(?typeRaw = "subway", "Subway",
-                         IF(?typeRaw = "ferry", "Ferry", "Other"))))) AS ?type)
+                {
+                    # Query actual departures with times
+                    ?departure a transport:TransportDeparture .
+                    ?departure transport:hasStopId ?stopIdVar .
+                    FILTER (?stopIdVar = "%s")
+                    OPTIONAL { ?departure transport:hasPlannedTime ?plannedTime }
+                    OPTIONAL { ?departure transport:hasActualTime ?actualTime }
+                    OPTIONAL { ?departure transport:hasDirection ?direction }
+                    OPTIONAL { ?departure transport:hasPlatform ?platform }
+                    OPTIONAL { ?departure transport:hasTripId ?tripId }
+                    
+                    # Join with trip to get route and direction (trip_headsign)
+                    OPTIONAL {
+                        ?trip a transport:TransportTrip .
+                        ?trip transport:hasTripId ?tripId .
+                        ?trip transport:hasRouteId ?routeId .
+                        OPTIONAL { ?trip transport:hasName ?tripHeadsign }
+                        
+                        # Join with route to get line and type
+                        ?route a transport:TransportRoute .
+                        ?route transport:hasRouteId ?routeId .
+                        OPTIONAL { ?route transport:hasRouteShortName ?line }
+                        OPTIONAL { ?route transport:hasName ?routeName }
+                        OPTIONAL { 
+                            ?route transport:hasType ?typeRaw .
+                            BIND(IF(?typeRaw = "rail", "Train",
+                                 IF(?typeRaw = "bus", "Bus",
+                                 IF(?typeRaw = "tram", "Tram",
+                                 IF(?typeRaw = "subway", "Subway",
+                                 IF(?typeRaw = "ferry", "Ferry", "Other"))))) AS ?type)
+                        }
+                    }
+                }
+                UNION
+                {
+                    # Fallback: routes without actual departures
+                    ?route a transport:TransportRoute .
+                    ?route transport:hasRouteId ?routeId .
+                    OPTIONAL { ?route transport:hasRouteShortName ?line }
+                    OPTIONAL { ?route transport:hasName ?routeName }
+                    OPTIONAL { 
+                        ?route transport:hasType ?typeRaw .
+                        BIND(IF(?typeRaw = "rail", "Train",
+                             IF(?typeRaw = "bus", "Bus",
+                             IF(?typeRaw = "tram", "Tram",
+                             IF(?typeRaw = "subway", "Subway",
+                             IF(?typeRaw = "ferry", "Ferry", "Other"))))) AS ?type)
+                    }
                 }
             }
-            LIMIT 100
-            """;
+            ORDER BY ?plannedTime ?actualTime ?line
+            LIMIT %d
+            OFFSET %d
+            """, stopId, limit, offset);
         
         List<Map<String, String>> results = query(query);
         
@@ -556,16 +682,38 @@ public class SparqlInterface {
         for (Map<String, String> result : results) {
             result.put("stopId", stopId);
             result.put("stopName", stopName);
-            // Use route name as direction if available
-            String routeName = cleanRdfValue(result.get("routeName"));
-            if (routeName != null && !routeName.isEmpty()) {
-                result.put("direction", routeName);
-            } else {
-                result.put("direction", "N/A");
+            // Ensure direction is set - prefer trip_headsign, then direction, then route name
+            String direction = cleanRdfValue(result.get("tripHeadsign"));
+            if (direction == null || direction.isEmpty()) {
+                direction = cleanRdfValue(result.get("direction"));
             }
+            if (direction == null || direction.isEmpty()) {
+                String routeName = cleanRdfValue(result.get("routeName"));
+                if (routeName != null && !routeName.isEmpty()) {
+                    direction = routeName;
+                } else {
+                    // Generate a default direction based on line/route
+                    String line = cleanRdfValue(result.get("line"));
+                    String routeId = cleanRdfValue(result.get("routeId"));
+                    if (line != null && !line.isEmpty() && !"N/A".equals(line)) {
+                        direction = "Line " + line + " Destination";
+                    } else if (routeId != null && !routeId.isEmpty()) {
+                        direction = "Route " + routeId;
+                    } else {
+                        direction = "Unknown Destination";
+                    }
+                }
+            }
+            result.put("direction", direction);
+            result.put("tripHeadsign", direction); // Also set tripHeadsign for consistency
         }
         
         return results;
+    }
+    
+    // Overload without pagination for backward compatibility
+    public List<Map<String, String>> queryDeparturesForStopId(String stopId) {
+        return queryDeparturesForStopId(stopId, 100, 0);
     }
     
     /**

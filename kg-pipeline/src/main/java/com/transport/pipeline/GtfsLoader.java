@@ -685,6 +685,7 @@ public class GtfsLoader {
             String[] headers = parseCsvLine(header);
             int tripIdIdx = findIndex(headers, "trip_id");
             int routeIdIdx = findIndex(headers, "route_id");
+            int tripHeadsignIdx = findIndex(headers, "trip_headsign");
             
             String line;
             int batchCount = 0;
@@ -702,6 +703,14 @@ public class GtfsLoader {
                         targetModel.createResource(baseUri + "#TransportTrip"));
                     trip.addProperty(targetModel.createProperty(baseUri + "#hasTripId"), tripId);
                     trip.addProperty(targetModel.createProperty(baseUri + "#hasRouteId"), routeId);
+                    
+                    // Load trip_headsign (destination/direction)
+                    if (tripHeadsignIdx >= 0 && values.length > tripHeadsignIdx) {
+                        String tripHeadsign = cleanValue(values[tripHeadsignIdx]);
+                        if (tripHeadsign != null && !tripHeadsign.isEmpty()) {
+                            trip.addProperty(targetModel.createProperty(baseUri + "#hasName"), tripHeadsign);
+                        }
+                    }
                 }
                 
                 tripsLoaded++;
