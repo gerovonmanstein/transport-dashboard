@@ -12,7 +12,7 @@ A complete data engineering pipeline that converts public transport data (GTFS s
 ### Phase 1: Core Infrastructure (Initial Setup)
 - **Project Structure**: Created Maven modules (server, kg-pipeline)
 - **Spring Boot Server**: Basic REST API with health endpoint
-- **Client Dashboard**: HTML/CSS/JS with Leaflet map visualization
+- **Client Dashboard**: React application with Leaflet map visualization
 - **Ontology**: Defined RDF ontology for transport data (`ontology.ttl`)
 - **Fuseki Setup**: Configured Apache Jena Fuseki as SPARQL endpoint
 
@@ -121,9 +121,10 @@ A complete data engineering pipeline that converts public transport data (GTFS s
 - **Log management**: Centralized logging in `data/logs/`
 
 ### Phase 8: Documentation and Cleanup
-- **Consolidated documentation**: Reduced from 25+ markdown files to essential docs
+- **Consolidated documentation**: Reduced from 25+ markdown files to essential docs (README, CHANGELOG, progress.md)
 - **Updated start scripts**: Path updates for data folder
 - **Created CHANGELOG**: Complete development history
+- **Created progress.md**: Simple explanation of technologies and implementation
 - **Gitignore**: Added for data folder
 
 ---
@@ -132,10 +133,10 @@ A complete data engineering pipeline that converts public transport data (GTFS s
 
 ### Technologies Used
 - **Backend**: Java 17, Spring Boot 3.2.0, Apache Jena 4.9.0
-- **Frontend**: HTML5, CSS3, JavaScript (ES6), Leaflet.js
+- **Frontend**: React 18, Vite, Leaflet.js
 - **Data Formats**: GTFS (CSV), GTFS-RT (Protocol Buffers), RDF/Turtle
 - **SPARQL Endpoint**: Apache Jena Fuseki 4.10.0
-- **Build Tool**: Apache Maven 3.6+
+- **Build Tools**: Apache Maven 3.6+, npm/Vite
 
 ### Key Features
 1. **GTFS Static Data**: Complete German transport network (433K+ stops)

@@ -17,7 +17,7 @@ A complete data engineering pipeline that converts public transport data (GTFS s
 
 - Java 17 or higher
 - Apache Maven 3.6+
-- Python 3 (for client web server)
+- Node.js and npm (for React client)
 - Apache Jena Fuseki 4.10.0 (auto-downloaded by start script)
 
 ### Start All Services
@@ -51,7 +51,7 @@ Open http://localhost:3000 in your browser.
 project/
 ├── server/              # Spring Boot REST API
 ├── kg-pipeline/        # Data processing and RDF mapping
-├── client/             # Web dashboard (HTML/JS/CSS)
+├── client/             # React web dashboard
 ├── data/               # Data files (GTFS, logs, Fuseki data)
 │   ├── gtfs/          # GTFS CSV files
 │   ├── logs/          # Application logs
@@ -89,7 +89,7 @@ cd server && mvn spring-boot:run
 ### Run Client
 
 ```bash
-cd client && python3 -m http.server 3000
+cd client && npm install && npm run dev
 ```
 
 ## Configuration
@@ -111,8 +111,9 @@ The `data/` folder is gitignored to avoid committing large files.
 
 ## Documentation
 
+- `README.md` - This file (quick start and overview)
 - `CHANGELOG.md` - Complete development history
-- `README.md` - This file
+- `progress.md` - Simple explanation of technologies and implementation
 
 ## License
 
