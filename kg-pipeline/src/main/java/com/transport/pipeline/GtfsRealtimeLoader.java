@@ -51,6 +51,17 @@ public class GtfsRealtimeLoader {
             
             // Parse the protobuf feed
             GtfsRealtimeParser parser = new GtfsRealtimeParser(ontologyBaseUri);
+            
+            // Load static data for route lookup (line names)
+            try {
+                // Use ../data/gtfs because server runs in server/ directory
+                String gtfsPath = new java.io.File("../data/gtfs").getAbsolutePath();
+                System.out.println("Loading static GTFS data for route lookup from: " + gtfsPath);
+                parser.loadStaticData(gtfsPath);
+            } catch (Exception e) {
+                System.err.println("Warning: Could not load static GTFS data for route lookup: " + e.getMessage());
+            }
+            
             GtfsRealtimeParser.RealtimeData realtimeData = parser.parseFeed(feedData);
             
             // Convert to RDF model
@@ -83,6 +94,15 @@ public class GtfsRealtimeLoader {
             byte[] feedData = downloader.downloadFeed(feedUrl);
             
             GtfsRealtimeParser parser = new GtfsRealtimeParser(ontologyBaseUri);
+            
+            // Load static data for route lookup
+            try {
+                String gtfsPath = new java.io.File("../data/gtfs").getAbsolutePath();
+                parser.loadStaticData(gtfsPath);
+            } catch (Exception e) {
+                System.err.println("Warning: Could not load static GTFS data: " + e.getMessage());
+            }
+            
             return parser.parseFeed(feedData);
         } catch (Exception e) {
             System.err.println("Error parsing GTFS-RT feed: " + e.getMessage());

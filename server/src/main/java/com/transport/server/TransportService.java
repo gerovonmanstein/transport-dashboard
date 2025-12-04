@@ -369,6 +369,11 @@ public class TransportService {
                         byte[] feedData = Files.readAllBytes(localFile.toPath());
                         com.transport.pipeline.GtfsRealtimeParser parser = 
                             new com.transport.pipeline.GtfsRealtimeParser("http://transport.example.org/ontology");
+                        // Use absolute path to ensure files are found
+                        String gtfsPath = new java.io.File("data/gtfs").getAbsolutePath();
+                        System.out.println(">>> About to load static data from: " + gtfsPath);
+                        parser.loadStaticData(gtfsPath);
+                        System.out.println(">>> Static data load completed");
                         com.transport.pipeline.GtfsRealtimeParser.RealtimeData realtimeData = parser.parseFeed(feedData);
                         Model rdfModel = parser.toRdfModel(realtimeData);
                         if (rdfModel != null && !rdfModel.isEmpty()) {
@@ -428,6 +433,9 @@ public class TransportService {
                     byte[] feedData = Files.readAllBytes(localFile.toPath());
                     com.transport.pipeline.GtfsRealtimeParser parser = 
                         new com.transport.pipeline.GtfsRealtimeParser("http://transport.example.org/ontology");
+                    parser.loadStaticData("data/gtfs");  // Load static data for route lookup
+                    parser.loadStaticData("data/gtfs");  // Load static data for route lookup
+                    parser.loadStaticData("data/gtfs");  // Load static data for route lookup
                     com.transport.pipeline.GtfsRealtimeParser.RealtimeData data = parser.parseFeed(feedData);
                     
                     if (data != null) {
@@ -502,6 +510,8 @@ public class TransportService {
                     byte[] feedData = Files.readAllBytes(localFile.toPath());
                     com.transport.pipeline.GtfsRealtimeParser parser = 
                         new com.transport.pipeline.GtfsRealtimeParser("http://transport.example.org/ontology");
+                    parser.loadStaticData("data/gtfs");  // Load static data for route lookup
+                    parser.loadStaticData("data/gtfs");  // Load static data for route lookup
                     data = parser.parseFeed(feedData);
                     System.out.println("Using local GTFS-RT file for vehicles");
                 } catch (Exception e) {
@@ -688,6 +698,8 @@ public class TransportService {
                     byte[] feedData = Files.readAllBytes(localFile.toPath());
                     com.transport.pipeline.GtfsRealtimeParser parser = 
                         new com.transport.pipeline.GtfsRealtimeParser("http://transport.example.org/ontology");
+                    parser.loadStaticData("data/gtfs");  // Load static data for route lookup
+                    parser.loadStaticData("data/gtfs");  // Load static data for route lookup
                     data = parser.parseFeed(feedData);
                 } catch (Exception e) {
                     System.err.println("Error reading local file, using URL: " + e.getMessage());
@@ -812,14 +824,29 @@ public class TransportService {
                 "http://transport.example.org/ontology"
             );
             
-            // Load stops first (most important for autocomplete)
-            System.out.println("Step 1: Loading stops...");
-            Model stopsModel = loader.loadStopsOnly(absolutePath);
-            if (!stopsModel.isEmpty()) {
-                System.out.println("Storing " + stopsModel.size() + " stop statements...");
-                sparqlInterface.storeModel(stopsModel);
-                stopsModel.close();
-                System.out.println("✓ Stops stored successfully");
+            // Check if stops already loaded
+            int existingStops = 0;
+            try {
+                List<Map<String, String>> stopResults = sparqlInterface.query("PREFIX transport: <http://transport.example.org/ontology#> SELECT (COUNT(DISTINCT ?stop) AS ?count) WHERE { ?stop a transport:TransportStop . }");
+                if (!stopResults.isEmpty()) {
+                    String countStr = stopResults.get(0).get("count");
+                    if (countStr != null) {
+                        existingStops = Integer.parseInt(countStr);
+                    }
+                }
+            } catch (Exception e) {
+                System.err.println("Error checking existing stops: " + e.getMessage());
+            }
+            
+            // Load stops first (most important for autocomplete) - skip if already loaded
+            System.out.println("DEBUG: existingStops = " + existingStops);
+            if (existingStops < 200000) {
+                System.out.println("Step 1: Loading stops (batched)...");
+                // Use batch loading to avoid OOM - batch size 5000
+                int loaded = loader.loadStopsBatched(absolutePath, sparqlInterface, 5000);
+                System.out.println("✓ Stops stored successfully: " + loaded);
+            } else {
+                System.out.println("Step 1: Skipping stops (already loaded: " + existingStops + ")");
             }
             
             // Load routes
@@ -832,7 +859,9 @@ public class TransportService {
                 System.out.println("✓ Routes stored successfully");
             }
             
-            // Load trips (smaller file, can load all)
+            // Load trips - SKIPPED to prevent OOM and rely on in-memory lookup
+            System.out.println("Step 3: Skipping loading trips into Fuseki (using in-memory lookup instead)");
+            /*
             System.out.println("Step 3: Loading trips...");
             Model tripsModel = loader.loadTripsOnly(absolutePath);
             if (!tripsModel.isEmpty()) {
@@ -841,6 +870,7 @@ public class TransportService {
                 tripsModel.close();
                 System.out.println("✓ Trips stored successfully");
             }
+            */
             
             // Skip stop_times loading - departures are now fetched on-demand from available data sources
             System.out.println("Step 4: Skipped (departures are fetched on-demand)");

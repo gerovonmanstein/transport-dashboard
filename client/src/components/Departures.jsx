@@ -208,17 +208,15 @@ export default function Departures({ departures, selectedStation, loading = fals
                   marginBottom: '12px'
                 }}
               >
-                {/* Destination as main title */}
+                {/* Line and destination as "S2 to Mannheim Hbf" format */}
                 <div style={{ marginBottom: '8px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
                     <span style={{ fontSize: '20px' }}>{getEmoji(dep.type, dep.line)}</span>
                     <span style={{ fontSize: '20px', fontWeight: 'bold', color: colors.text }}>
-                      {dep.direction || 'N/A'}
+                      {dep.line && dep.line !== 'N/A' 
+                        ? `${dep.line}${dep.direction && dep.direction !== 'N/A' ? ` to ${dep.direction}` : ''}`
+                        : dep.direction || 'N/A'}
                     </span>
-                  </div>
-                  {/* Line below destination */}
-                  <div style={{ fontSize: '14px', color: '#6b7280', marginLeft: '28px' }}>
-                    Line {dep.line || 'N/A'}
                   </div>
                 </div>
                 

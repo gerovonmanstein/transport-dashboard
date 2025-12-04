@@ -27,8 +27,15 @@ public class SparqlInterface {
     public SparqlInterface(String queryEndpoint, String updateEndpoint) {
         this.queryEndpoint = queryEndpoint;
         this.updateEndpoint = updateEndpoint;
+        
+        // Derive dataset URL from query endpoint (remove /sparql suffix)
+        String datasetUrl = queryEndpoint;
+        if (datasetUrl.endsWith("/sparql")) {
+            datasetUrl = datasetUrl.substring(0, datasetUrl.length() - 7);
+        }
+        
         this.connection = RDFConnectionRemote.create()
-                .destination(queryEndpoint)
+                .destination(datasetUrl)
                 .queryEndpoint(queryEndpoint)
                 .updateEndpoint(updateEndpoint)
                 .build();
@@ -39,11 +46,11 @@ public class SparqlInterface {
      * Handles large models by storing in batches
      * @param model Jena Model containing RDF triples
      */
-    public void storeModel(Model model) {
+    public boolean storeModel(Model model) {
         try {
             if (model.isEmpty()) {
                 System.out.println("Model is empty, nothing to store");
-                return;
+                return true;
             }
             
             long modelSize = model.size();
@@ -55,6 +62,7 @@ public class SparqlInterface {
                 // Use PUT method to replace the entire dataset
                 connection.put(model);
                 System.out.println("Successfully stored model with " + modelSize + " statements using PUT");
+                return true;
             } catch (Exception e) {
                 System.err.println("PUT method failed, trying LOAD: " + e.getMessage());
                 
@@ -62,23 +70,25 @@ public class SparqlInterface {
                 try {
                     connection.load(model);
                     System.out.println("Successfully stored model with " + modelSize + " statements using LOAD");
+                    return true;
                 } catch (Exception e2) {
                     System.err.println("LOAD method also failed, trying batch storage: " + e2.getMessage());
                     
                     // Final fallback: store in smaller batches using /data endpoint
-                    storeModelInBatches(model);
+                    return storeModelInBatches(model);
                 }
             }
         } catch (Exception e) {
             System.err.println("Error storing model: " + e.getMessage());
             e.printStackTrace();
+            return false;
         }
     }
     
     /**
      * Stores a model in batches to avoid memory issues
      */
-    private void storeModelInBatches(Model model) {
+    private boolean storeModelInBatches(Model model) {
         try {
             int batchSize = 10000; // Store 10k statements at a time
             int totalStatements = (int) model.size();
@@ -89,27 +99,65 @@ public class SparqlInterface {
             java.util.Iterator<org.apache.jena.rdf.model.Statement> stmtIterator = model.listStatements();
             int currentBatch = 0;
             Model batchModel = org.apache.jena.rdf.model.ModelFactory.createDefaultModel();
+            boolean allSuccess = true;
             
             while (stmtIterator.hasNext()) {
                 batchModel.add(stmtIterator.next());
                 
                 if (batchModel.size() >= batchSize || !stmtIterator.hasNext()) {
                     currentBatch++;
+                    boolean stored = false;
+                    
+                    // Use SPARQL INSERT directly (most reliable method for Fuseki)
                     try {
-                        // Use LOAD for all batches (adds to existing data)
-                        // This is more reliable than PUT/LOAD alternation
-                        connection.load(batchModel);
-                        System.out.println("Stored batch " + currentBatch + "/" + batches + " (" + batchModel.size() + " statements)");
+                        String insertData = modelToSparqlInsert(batchModel);
+                        if (!insertData.isEmpty()) {
+                            // Split into smaller chunks if too large (SPARQL has query size limits)
+                            if (insertData.length() > 500000) {
+                                // Split into sub-batches of ~500k chars
+                                java.util.Iterator<org.apache.jena.rdf.model.Statement> subIt = batchModel.listStatements();
+                                Model subBatch = org.apache.jena.rdf.model.ModelFactory.createDefaultModel();
+                                int subCount = 0;
+                                while (subIt.hasNext()) {
+                                    subBatch.add(subIt.next());
+                                    String subData = modelToSparqlInsert(subBatch);
+                                    if (subData.length() > 400000 || !subIt.hasNext()) {
+                                        if (!subData.isEmpty()) {
+                                            UpdateRequest subUpdate = UpdateFactory.create("INSERT DATA { " + subData + " }");
+                                            connection.update(subUpdate);
+                                            subCount++;
+                                        }
+                                        subBatch = org.apache.jena.rdf.model.ModelFactory.createDefaultModel();
+                                    }
+                                }
+                                System.out.println("Stored batch " + currentBatch + " in " + subCount + " sub-batches using SPARQL INSERT");
+                                stored = true;
+                            } else {
+                                UpdateRequest update = UpdateFactory.create("INSERT DATA { " + insertData + " }");
+                                connection.update(update);
+                                System.out.println("Stored batch " + currentBatch + "/" + batches + " using SPARQL INSERT (" + batchModel.size() + " statements)");
+                                stored = true;
+                            }
+                        }
                     } catch (Exception e) {
-                        System.err.println("Error storing batch " + currentBatch + ": " + e.getMessage());
-                        // Try alternative: use direct HTTP POST to /data endpoint
+                        System.err.println("SPARQL INSERT failed for batch " + currentBatch + ": " + e.getMessage());
+                        // Try LOAD as fallback
                         try {
-                            // Use HTTP client to POST Turtle data directly
+                            connection.load(batchModel);
+                            System.out.println("Stored batch " + currentBatch + " using LOAD fallback");
+                            stored = true;
+                        } catch (Exception e2) {
+                            System.err.println("LOAD fallback also failed: " + e2.getMessage());
+                        }
+                    }
+                    
+                    // Last resort: HTTP POST to /data
+                    if (!stored) {
+                        try {
                             java.io.StringWriter writer = new java.io.StringWriter();
                             batchModel.write(writer, "TURTLE");
                             String turtle = writer.toString();
                             
-                            // Post to /data endpoint with proper content type
                             java.net.URL url = new java.net.URL(queryEndpoint.replace("/sparql", "/data"));
                             java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
                             conn.setRequestMethod("POST");
@@ -123,22 +171,34 @@ public class SparqlInterface {
                             int responseCode = conn.getResponseCode();
                             if (responseCode >= 200 && responseCode < 300) {
                                 System.out.println("Stored batch " + currentBatch + " using HTTP POST (" + batchModel.size() + " statements)");
+                                stored = true;
                             } else {
-                                throw new Exception("HTTP " + responseCode);
+                                System.err.println("HTTP POST failed with code " + responseCode);
                             }
-                        } catch (Exception e2) {
-                            System.err.println("HTTP POST also failed for batch " + currentBatch + ": " + e2.getMessage());
-                            // Continue with next batch - some data loss is acceptable for large datasets
+                        } catch (Exception e3) {
+                            System.err.println("HTTP POST also failed for batch " + currentBatch + ": " + e3.getMessage());
                         }
                     }
+                    
+                    if (!stored) {
+                        allSuccess = false;
+                        System.err.println("Failed to store batch " + currentBatch);
+                    }
+                    
                     batchModel = org.apache.jena.rdf.model.ModelFactory.createDefaultModel();
                 }
             }
             
-            System.out.println("Successfully stored all batches");
+            if (allSuccess) {
+                System.out.println("Successfully stored all batches");
+            } else {
+                System.err.println("Some batches failed to store");
+            }
+            return allSuccess;
         } catch (Exception e) {
             System.err.println("Error in batch storage: " + e.getMessage());
             e.printStackTrace();
+            return false;
         }
     }
     
@@ -468,14 +528,16 @@ public class SparqlInterface {
                             OPTIONAL { ?departure transport:hasPlatform ?platform }
                             OPTIONAL { ?departure transport:hasTripId ?tripId }
                             
-                            # Join with trip to get route and direction (trip_headsign)
+                            # Join with trip to get routeId and direction (trip_headsign)
                             OPTIONAL {
                                 ?trip a transport:TransportTrip .
                                 ?trip transport:hasTripId ?tripId .
                                 ?trip transport:hasRouteId ?routeId .
                                 OPTIONAL { ?trip transport:hasName ?tripHeadsign }
-                                
-                                # Join with route to get line and type
+                            }
+
+                            # Join with route to get line and type (Directly via routeId from departure or trip)
+                            OPTIONAL { 
                                 ?route a transport:TransportRoute .
                                 ?route transport:hasRouteId ?routeId .
                                 OPTIONAL { ?route transport:hasRouteShortName ?line }
@@ -746,6 +808,24 @@ public class SparqlInterface {
         } catch (Exception e) {
             System.err.println("Error clearing data: " + e.getMessage());
             e.printStackTrace();
+        }
+    }
+    
+    /**
+     * Converts a model to SPARQL INSERT DATA format
+     */
+    private String modelToSparqlInsert(Model model) {
+        try {
+            java.io.StringWriter writer = new java.io.StringWriter();
+            model.write(writer, "N-TRIPLES");
+            String ntriples = writer.toString();
+            
+            // N-TRIPLES format is already suitable for SPARQL INSERT DATA
+            // Just need to ensure proper formatting
+            return ntriples.trim().replace("\n", " ").replaceAll("\\s+", " ");
+        } catch (Exception e) {
+            System.err.println("Error converting model to SPARQL INSERT: " + e.getMessage());
+            return "";
         }
     }
     

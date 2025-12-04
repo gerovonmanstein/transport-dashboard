@@ -596,6 +596,137 @@ public class GtfsLoader {
         
         System.out.println("Loaded " + stopsLoaded + " stops");
     }
+
+    /**
+     * Loads stops from stops.txt in batches to avoid OOM
+     * @param gtfsDirectory Path to directory containing GTFS files
+        
+     * @param batchSize Number of stops to load per batch
+     * @return Total number of stops loaded
+     */
+    public int loadStopsBatched(String gtfsDirectory, SparqlInterface sparqlInterface, int batchSize) throws IOException {
+        System.out.println("DEBUG: Starting loadStopsBatched with batchSize=" + batchSize);
+        Path stopsFile = Paths.get(gtfsDirectory, "stops.txt");
+        System.out.println("DEBUG: Looking for stops.txt at " + stopsFile.toAbsolutePath());
+        
+        if (!Files.exists(stopsFile)) {
+            System.err.println("stops.txt not found at " + stopsFile);
+            return 0;
+        }
+        
+        System.out.println("DEBUG: File exists. Opening reader...");
+        
+        int totalLoaded = 0;
+        int currentBatchSize = 0;
+        int batchCount = 0;
+        
+        Model batchModel = ModelFactory.createDefaultModel();
+        batchModel.setNsPrefix("transport", baseUri + "#");
+        batchModel.setNsPrefix("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#");
+        batchModel.setNsPrefix("rdfs", "http://www.w3.org/2000/01/rdf-schema#");
+        
+        try (BufferedReader reader = Files.newBufferedReader(stopsFile, StandardCharsets.UTF_8)) {
+            String header = reader.readLine();
+            if (header == null) return 0;
+            
+            String[] headers = parseCsvLine(header);
+            int stopIdIdx = findIndex(headers, "stop_id");
+            int stopNameIdx = findIndex(headers, "stop_name");
+            int stopLatIdx = findIndex(headers, "stop_lat");
+            int stopLonIdx = findIndex(headers, "stop_lon");
+            int locationTypeIdx = findIndex(headers, "location_type");
+            
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String[] values = parseCsvLine(line);
+                if (values.length <= stopIdIdx) continue;
+                
+                String stopId = cleanValue(values[stopIdIdx]);
+                if (stopId == null || stopId.isEmpty()) continue;
+                
+                // Only load stops (location_type = 0 or empty), skip stations (location_type = 1)
+                String locationType = locationTypeIdx >= 0 ? cleanValue(values[locationTypeIdx]) : "0";
+                if ("1".equals(locationType)) continue; // Skip parent stations
+                
+                Resource stop = batchModel.createResource(baseUri + "/stop/" + stopId);
+                stop.addProperty(batchModel.createProperty(baseUri + "#hasStopId"), stopId);
+                
+                if (stopNameIdx >= 0 && values.length > stopNameIdx) {
+                    String stopName = cleanValue(values[stopNameIdx]);
+                    if (stopName != null && !stopName.isEmpty()) {
+                        stop.addProperty(batchModel.createProperty(baseUri + "#hasStopName"), stopName);
+                    }
+                }
+                
+                if (stopLatIdx >= 0 && values.length > stopLatIdx) {
+                    String lat = cleanValue(values[stopLatIdx]);
+                    if (lat != null && !lat.isEmpty()) {
+                        try {
+                            stop.addProperty(batchModel.createProperty(baseUri + "#hasLatitude"), 
+                                batchModel.createTypedLiteral(Double.parseDouble(lat)));
+                        } catch (NumberFormatException e) {
+                            // Ignore invalid coordinates
+                        }
+                    }
+                }
+                
+                if (stopLonIdx >= 0 && values.length > stopLonIdx) {
+                    String lon = cleanValue(values[stopLonIdx]);
+                    if (lon != null && !lon.isEmpty()) {
+                        try {
+                            stop.addProperty(batchModel.createProperty(baseUri + "#hasLongitude"), 
+                                batchModel.createTypedLiteral(Double.parseDouble(lon)));
+                        } catch (NumberFormatException e) {
+                            // Ignore invalid coordinates
+                        }
+                    }
+                }
+                
+                stop.addProperty(batchModel.createProperty("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
+                    batchModel.createResource(baseUri + "#TransportStop"));
+                
+                currentBatchSize++;
+                totalLoaded++;
+                
+                if (currentBatchSize >= batchSize) {
+                    batchCount++;
+                    boolean success = sparqlInterface.storeModel(batchModel);
+                    
+                    // Retry once on failure
+                    if (!success) {
+                        System.out.println("  Batch " + batchCount + " failed, retrying...");
+                        try { Thread.sleep(1000); } catch (InterruptedException e) {}
+                        success = sparqlInterface.storeModel(batchModel);
+                        if (!success) {
+                            System.err.println("  ERROR: Batch " + batchCount + " failed twice. Some stops may be missing.");
+                        }
+                    }
+                    
+                    batchModel.removeAll();
+                    currentBatchSize = 0;
+                    System.out.println("  Stored batch " + batchCount + " (" + batchSize + " stops). Total loaded: " + totalLoaded);
+                    
+                    // Small delay to let Fuseki catch up
+                    try { Thread.sleep(100); } catch (InterruptedException e) {}
+                }
+            }
+            
+            // Store remaining
+            if (currentBatchSize > 0) {
+                boolean success = sparqlInterface.storeModel(batchModel);
+                if (!success) {
+                    System.out.println("  Final batch failed, retrying...");
+                    try { Thread.sleep(1000); } catch (InterruptedException e) {}
+                    sparqlInterface.storeModel(batchModel);
+                }
+                System.out.println("  Stored final batch of " + currentBatchSize + " stops.");
+            }
+        }
+        
+        System.out.println("Finished loading " + totalLoaded + " stops.");
+        stopsLoaded = totalLoaded;
+        return totalLoaded;
+    }
     
     /**
      * Helper method to load routes into a specific model

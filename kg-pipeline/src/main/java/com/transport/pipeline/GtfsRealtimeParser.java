@@ -21,9 +21,95 @@ import java.util.Map;
 public class GtfsRealtimeParser {
     
     private final String ontologyBaseUri;
+    private Map<String, String> tripToRoute = new HashMap<>();  // tripId -> routeId
+    private Map<String, String> routeToShortName = new HashMap<>();  // routeId -> route_short_name
     
     public GtfsRealtimeParser(String ontologyBaseUri) {
         this.ontologyBaseUri = ontologyBaseUri;
+    }
+    
+    /**
+     * Load GTFS static data for route lookup
+     * @param gtfsDirectory Path to GTFS directory containing trips.txt and routes.txt
+     */
+    public void loadStaticData(String gtfsDirectory) {
+        System.out.println("=== Loading GTFS static data from: " + gtfsDirectory + " ===");
+        try {
+            java.io.File dir = new java.io.File(gtfsDirectory);
+            System.out.println("Directory absolute path: " + dir.getAbsolutePath());
+            System.out.println("Directory exists: " + dir.exists());
+            if (!dir.exists()) {
+                System.err.println("GTFS directory not found: " + gtfsDirectory);
+                return;
+            }
+            
+            // Load trips.txt: tripId -> routeId
+            java.io.File tripsFile = new java.io.File(dir, "trips.txt");
+            if (tripsFile.exists()) {
+                try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                        new java.io.FileReader(tripsFile, java.nio.charset.StandardCharsets.UTF_8))) {
+                    String header = reader.readLine();
+                    if (header != null) {
+                        String[] headers = header.split(",");
+                        int routeIdIdx = -1, tripIdIdx = -1;
+                        for (int i = 0; i < headers.length; i++) {
+                            if (headers[i].trim().equals("route_id")) routeIdIdx = i;
+                            if (headers[i].trim().equals("trip_id")) tripIdIdx = i;
+                        }
+                        
+                        if (routeIdIdx >= 0 && tripIdIdx >= 0) {
+                            String line;
+                            while ((line = reader.readLine()) != null) {
+                                String[] values = line.split(",");
+                                if (values.length > Math.max(routeIdIdx, tripIdIdx)) {
+                                    String tripId = values[tripIdIdx].trim();
+                                    String routeId = values[routeIdIdx].trim();
+                                    if (!tripId.isEmpty() && !routeId.isEmpty()) {
+                                        tripToRoute.put(tripId, routeId);
+                                    }
+                                }
+                            }
+                            System.out.println("Loaded " + tripToRoute.size() + " trip-to-route mappings");
+                        }
+                    }
+                }
+            }
+            
+            // Load routes.txt: routeId -> route_short_name
+            java.io.File routesFile = new java.io.File(dir, "routes.txt");
+            if (routesFile.exists()) {
+                try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                        new java.io.FileReader(routesFile, java.nio.charset.StandardCharsets.UTF_8))) {
+                    String header = reader.readLine();
+                    if (header != null) {
+                        String[] headers = header.split(",");
+                        int routeIdIdx = -1, shortNameIdx = -1;
+                        for (int i = 0; i < headers.length; i++) {
+                            if (headers[i].trim().equals("route_id")) routeIdIdx = i;
+                            if (headers[i].trim().equals("route_short_name")) shortNameIdx = i;
+                        }
+                        
+                        if (routeIdIdx >= 0 && shortNameIdx >= 0) {
+                            String line;
+                            while ((line = reader.readLine()) != null) {
+                                String[] values = line.split(",");
+                                if (values.length > Math.max(routeIdIdx, shortNameIdx)) {
+                                    String routeId = values[routeIdIdx].trim();
+                                    String shortName = values[shortNameIdx].trim();
+                                    if (!routeId.isEmpty() && !shortName.isEmpty()) {
+                                        routeToShortName.put(routeId, shortName);
+                                    }
+                                }
+                            }
+                            System.out.println("Loaded " + routeToShortName.size() + " route short names");
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Error loading GTFS static data: " + e.getMessage());
+            e.printStackTrace();
+        }
     }
     
     /**
@@ -269,6 +355,91 @@ public class GtfsRealtimeParser {
             resource.addProperty(RDF.type, model.createResource(ontologyBaseUri + "#TransportTripUpdate"));
             
             addProperties(model, resource, update);
+            
+            // Create TransportDeparture entities for each stop update
+            if (update.containsKey("stopTimeUpdates")) {
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> stopUpdates = (List<Map<String, Object>>) update.get("stopTimeUpdates");
+                String tripId = (String) update.get("tripId");
+                String routeId = (String) update.get("routeId");
+                String directionId = update.containsKey("directionId") ? update.get("directionId").toString() : null;
+                
+                for (Map<String, Object> stopUpdate : stopUpdates) {
+                    String stopId = (String) stopUpdate.get("stopId");
+                    if (stopId != null) {
+                        // Create unique URI for this departure: TripID_StopID
+                        String departureUri = ontologyBaseUri + "#Departure_" + tripId + "_" + stopId;
+                        Resource departureResource = model.createResource(departureUri);
+                        departureResource.addProperty(RDF.type, model.createResource(ontologyBaseUri + "#TransportDeparture"));
+                        
+                        // Add basic properties
+                        departureResource.addProperty(model.createProperty(ontologyBaseUri + "#hasStopId"), stopId);
+                        if (tripId != null) departureResource.addProperty(model.createProperty(ontologyBaseUri + "#hasTripId"), tripId);
+                        if (routeId != null) departureResource.addProperty(model.createProperty(ontologyBaseUri + "#hasRouteId"), routeId);
+                        if (directionId != null) departureResource.addProperty(model.createProperty(ontologyBaseUri + "#hasDirectionId"), directionId);
+                        
+                        // Look up and add line name (route short name)
+                        if (tripId != null && tripToRoute.containsKey(tripId)) {
+                            String lookupRouteId = tripToRoute.get(tripId);
+                            if (routeToShortName.containsKey(lookupRouteId)) {
+                                String lineName = routeToShortName.get(lookupRouteId);
+                                departureResource.addProperty(model.createProperty(ontologyBaseUri + "#hasLine"), lineName);
+                            }
+                        }
+                        
+                        // Add stop sequence
+                        if (stopUpdate.containsKey("stopSequence")) {
+                            departureResource.addProperty(model.createProperty(ontologyBaseUri + "#hasStopSequence"), stopUpdate.get("stopSequence").toString());
+                        }
+                        
+                        // Add times and delays
+                        // Prefer departure time, fall back to arrival time
+                        Long time = null;
+                        if (stopUpdate.containsKey("departureTime")) {
+                            time = (Long) stopUpdate.get("departureTime");
+                        } else if (stopUpdate.containsKey("arrivalTime")) {
+                            time = (Long) stopUpdate.get("arrivalTime");
+                        }
+                        
+                        Integer delay = null;
+                        if (stopUpdate.containsKey("departureDelay")) {
+                            delay = (Integer) stopUpdate.get("departureDelay");
+                        } else if (stopUpdate.containsKey("arrivalDelay")) {
+                            delay = (Integer) stopUpdate.get("arrivalDelay");
+                        }
+                        
+                        if (time != null) {
+                            // Format time as HH:mm:ss
+                            java.time.Instant instant = java.time.Instant.ofEpochSecond(time);
+                            java.time.ZonedDateTime zdt = instant.atZone(java.time.ZoneId.of("Europe/Berlin"));
+                            String timeStr = String.format("%02d:%02d:%02d", zdt.getHour(), zdt.getMinute(), zdt.getSecond());
+                            
+                            // This is the PLANNED time (GTFS-RT time is usually the updated time, but for simplicity we store it)
+                            // Ideally we'd subtract delay to get planned time, but let's just use it as is for now
+                            // Actually, GTFS-RT spec says time is the estimated time.
+                            // Let's store it as actualTime
+                            departureResource.addProperty(model.createProperty(ontologyBaseUri + "#hasActualTime"), timeStr);
+                            
+                            // Calculate planned time if delay is known
+                            if (delay != null) {
+                                java.time.Instant plannedInstant = instant.minusSeconds(delay);
+                                java.time.ZonedDateTime plannedZdt = plannedInstant.atZone(java.time.ZoneId.of("Europe/Berlin"));
+                                String plannedTimeStr = String.format("%02d:%02d:%02d", plannedZdt.getHour(), plannedZdt.getMinute(), plannedZdt.getSecond());
+                                departureResource.addProperty(model.createProperty(ontologyBaseUri + "#hasPlannedTime"), plannedTimeStr);
+                                departureResource.addProperty(model.createProperty(ontologyBaseUri + "#hasDelay"), delay.toString());
+                            } else {
+                                // Assume on time if no delay info
+                                departureResource.addProperty(model.createProperty(ontologyBaseUri + "#hasPlannedTime"), timeStr);
+                                departureResource.addProperty(model.createProperty(ontologyBaseUri + "#hasDelay"), "0");
+                            }
+                        }
+                        
+                        // Add stop name if we can look it up (optional, but helpful for debugging)
+                        // We don't have access to the static data here, so we skip it. 
+                        // The SPARQL query joins with TransportStop to get the name.
+                    }
+                }
+            }
         }
         
         // Convert Alerts
@@ -297,15 +468,12 @@ public class GtfsRealtimeParser {
             String key = entry.getKey();
             Object value = entry.getValue();
             
-            if (value != null && !key.equals("id") && !key.equals("type")) {
+            if (value != null && !key.equals("id") && !key.equals("type") && !key.equals("stopTimeUpdates")) {
                 String propertyUri = ontologyBaseUri + "#" + key;
                 if (value instanceof List) {
-                    // Handle lists (e.g., stopTimeUpdates)
-                    for (Object item : (List<?>) value) {
-                        if (item instanceof Map) {
-                            // Nested maps - could be handled recursively
-                        }
-                    }
+                    // Handle lists (e.g., activePeriods, informedEntities)
+                    // For now, we skip complex nested lists in this generic handler
+                    // They should be handled specifically if needed
                 } else {
                     resource.addProperty(
                         model.createProperty(propertyUri),
