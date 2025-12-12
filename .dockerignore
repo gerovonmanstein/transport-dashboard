@@ -1,0 +1,8 @@
+**/node_modules
+**/dist
+**/target
+**/.git
+**/.idea
+**/.vscode
+**/oxigraph_data
+**/data

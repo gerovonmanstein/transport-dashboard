@@ -1,0 +1,52 @@
+version: '3.8'
+
+services:
+  oxigraph:
+    image: oxigraph/oxigraph:latest
+    container_name: transport-oxigraph
+    ports:
+      - "3030:3030"
+    volumes:
+      - oxigraph_data:/data
+    command: serve --location /data --bind 0.0.0.0:3030
+    restart: unless-stopped
+
+  server:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    container_name: transport-server
+    ports:
+      - "8080:8080"
+    environment:
+      - SPARQL_HOST=oxigraph
+      - GTFS_API_KEY=${GTFS_API_KEY}
+    depends_on:
+      - oxigraph
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+    container_name: transport-client
+    ports:
+      - "3000:80"
+    depends_on:
+      - server
+    restart: unless-stopped
+
+  data-loader:
+    image: alpine:latest
+    container_name: transport-data-loader
+    volumes:
+      - ./data:/data
+      - ./docker-loader.sh:/loader.sh
+    command: /bin/sh /loader.sh
+    depends_on:
+      - oxigraph
+
+volumes:
+  oxigraph_data:

@@ -1,32 +1,42 @@
-# Transport Application (ICE Network)
+# Transport Application (ICE Network & Deutschland-Ticket)
 
-A Dockerized transport tracking application focused on the ICE high-speed train network in Germany.
+A dockerized transport tracking application providing real-time ICE tracking and live departure boards for stations across Germany.
 
-## Features
-- **Live Tracking**: Real-time positions of ICE trains on a map.
-- **Departures**: Live departure info for ICE stations.
-- **Fast Startup**: Optimized to load only relevant ICE data.
+## 🚀 Quick Start
 
-## Getting Started
+Get the application running in 60 seconds.
 
 ### Prerequisites
-- Docker & Docker Compose
-- Windows (WSL 2) recommended
+*   [Docker Desktop](https://www.docker.com/products/docker-desktop/) (must be running)
 
-### Running
-```bash
-docker-compose up --build
-```
+### Run the App
+1.  **Clone the repository**:
+    ```bash
+    git clone <repository-url>
+    cd project
+    ```
 
-The application will be available at:
-- **Client**: http://localhost:3000
-- **Server API**: http://localhost:8080
-- **Database (Oxigraph)**: http://localhost:3030
+2.  **Start the services**:
+    ```bash
+    docker-compose up --build
+    ```
+    *First run will take a few minutes to download the latest GTFS data for Germany.*
 
-### Data Persistence
-Data is stored in the `oxigraph_data` volume. It will persist between restarts. The application checks for existing data on startup and skips loading if found.
+3.  **Access the Dashboard**:
+    Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-## Project Structure
-- `/server`: Java Spring Boot API
-- `/client`: React Frontend (Vite)
-- `/kg-pipeline`: Data processing library (GTFS/RDF)
+## 🏗️ Architecture
+The system consists of four main containers:
+
+*   **`client`**: React Frontend (Vite + Nginx) - The user interface.
+*   **`server`**: Java Spring Boot - API that queries the Knowledge Graph.
+*   **`oxigraph`**: Graph Database - Stores transport data as RDF triples.
+*   **`data-loader`**: Setup Script - Automatically downloads GTFS data on first start.
+
+## 🛠️ Troublehsooting
+*   **Blank Map?**: Give the server a moment to finish indexing the station data (watch the logs: `docker-compose logs -f server`).
+*   **Data not updating?**: The application pulls real-time updates every 30 seconds.
+
+## Data Sources
+*   GTFS Static: [GTFS.de](https://gtfs.de/)
+*   GTFS Realtime: [GTFS.de Realtime](https://gtfs.de/)
