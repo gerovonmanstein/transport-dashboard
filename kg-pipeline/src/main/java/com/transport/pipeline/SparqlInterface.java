@@ -28,11 +28,15 @@ public class SparqlInterface {
         this.queryEndpoint = queryEndpoint;
         this.updateEndpoint = updateEndpoint;
         
-        // Derive dataset URL from query endpoint (remove /sparql suffix)
+        // Derive dataset URL from query endpoint (remove /sparql or /query suffix)
         String datasetUrl = queryEndpoint;
         if (datasetUrl.endsWith("/sparql")) {
             datasetUrl = datasetUrl.substring(0, datasetUrl.length() - 7);
+        } else if (datasetUrl.endsWith("/query")) {
+            datasetUrl = datasetUrl.substring(0, datasetUrl.length() - 6);
         }
+        
+        System.out.println("DEBUG: Connection setup - Query: " + queryEndpoint + ", Update: " + updateEndpoint + ", Dataset: " + datasetUrl);
         
         this.connection = RDFConnectionRemote.create()
                 .destination(datasetUrl)
@@ -56,8 +60,13 @@ public class SparqlInterface {
             long modelSize = model.size();
             System.out.println("Storing model with " + modelSize + " statements...");
             
+            // Skip PUT (GSP) and LOAD (GSP) because they are unreliable with current Oxigraph config
+            // Use batched INSERT DATA (SPARQL Update) which uses the confirmed /update endpoint
+            System.out.println("Using batch storage (SPARQL INSERT DATA) directly...");
+            return storeModelInBatches(model);
+            
+            /*
             // For large models, use PUT to replace the entire dataset
-            // This is more efficient than INSERT for bulk loading
             try {
                 // Use PUT method to replace the entire dataset
                 connection.put(model);
@@ -78,6 +87,7 @@ public class SparqlInterface {
                     return storeModelInBatches(model);
                 }
             }
+            */
         } catch (Exception e) {
             System.err.println("Error storing model: " + e.getMessage());
             e.printStackTrace();
@@ -559,13 +569,11 @@ public class SparqlInterface {
                             ?route transport:hasRouteId ?routeId .
                             OPTIONAL { ?route transport:hasRouteShortName ?line }
                             OPTIONAL { ?route transport:hasName ?routeName }
-                            OPTIONAL { 
-                                ?route transport:hasType ?typeRaw .
-                                BIND(IF(?typeRaw = "rail", "Train",
-                                     IF(?typeRaw = "bus", "Bus",
-                                     IF(?typeRaw = "tram", "Tram",
-                                     IF(?typeRaw = "subway", "Subway",
-                                     IF(?typeRaw = "ferry", "Ferry", "Other"))))) AS ?type)
+                            BIND(IF(?typeRaw = "Train" || ?typeRaw = "rail" || ?typeRaw = "2", "Train",
+                                 IF(?typeRaw = "Bus" || ?typeRaw = "bus" || ?typeRaw = "3", "Bus",
+                                 IF(?typeRaw = "Tram" || ?typeRaw = "tram" || ?typeRaw = "0", "Tram",
+                                 IF(?typeRaw = "Subway" || ?typeRaw = "subway" || ?typeRaw = "1", "Subway",
+                                 IF(?typeRaw = "Ferry" || ?typeRaw = "ferry" || ?typeRaw = "4", "Ferry", "Train"))))) AS ?type)
                             }
                         }
                     }
@@ -708,11 +716,11 @@ public class SparqlInterface {
                         OPTIONAL { ?route transport:hasName ?routeName }
                         OPTIONAL { 
                             ?route transport:hasType ?typeRaw .
-                            BIND(IF(?typeRaw = "rail", "Train",
-                                 IF(?typeRaw = "bus", "Bus",
-                                 IF(?typeRaw = "tram", "Tram",
-                                 IF(?typeRaw = "subway", "Subway",
-                                 IF(?typeRaw = "ferry", "Ferry", "Other"))))) AS ?type)
+                            BIND(IF(?typeRaw = "Train" || ?typeRaw = "rail" || ?typeRaw = "2", "Train",
+                                 IF(?typeRaw = "Bus" || ?typeRaw = "bus" || ?typeRaw = "3", "Bus",
+                                 IF(?typeRaw = "Tram" || ?typeRaw = "tram" || ?typeRaw = "0", "Tram",
+                                 IF(?typeRaw = "Subway" || ?typeRaw = "subway" || ?typeRaw = "1", "Subway",
+                                 IF(?typeRaw = "Ferry" || ?typeRaw = "ferry" || ?typeRaw = "4", "Ferry", "Train"))))) AS ?type)
                         }
                     }
                 }
@@ -725,11 +733,11 @@ public class SparqlInterface {
                     OPTIONAL { ?route transport:hasName ?routeName }
                     OPTIONAL { 
                         ?route transport:hasType ?typeRaw .
-                        BIND(IF(?typeRaw = "rail", "Train",
-                             IF(?typeRaw = "bus", "Bus",
-                             IF(?typeRaw = "tram", "Tram",
-                             IF(?typeRaw = "subway", "Subway",
-                             IF(?typeRaw = "ferry", "Ferry", "Other"))))) AS ?type)
+                        BIND(IF(?typeRaw = "Train" || ?typeRaw = "rail" || ?typeRaw = "2", "Train",
+                             IF(?typeRaw = "Bus" || ?typeRaw = "bus" || ?typeRaw = "3", "Bus",
+                             IF(?typeRaw = "Tram" || ?typeRaw = "tram" || ?typeRaw = "0", "Tram",
+                             IF(?typeRaw = "Subway" || ?typeRaw = "subway" || ?typeRaw = "1", "Subway",
+                             IF(?typeRaw = "Ferry" || ?typeRaw = "ferry" || ?typeRaw = "4", "Ferry", "Train"))))) AS ?type)
                     }
                 }
             }

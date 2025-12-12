@@ -21,6 +21,10 @@ public class GtfsLoader {
     private final String baseUri;
     private final Model model;
     
+    // Filtering sets
+    // Filtering sets removed - loading all data
+
+    
     // Counters for statistics
     private int stopsLoaded = 0;
     private int routesLoaded = 0;
@@ -48,10 +52,18 @@ public class GtfsLoader {
         
         System.out.println("Loading GTFS data from: " + gtfsDirectory);
         
-        // Load in order: stops, routes, trips, stop_times
-        loadStops(dir.resolve("stops.txt"));
+        // Load in order: routes (to filter), trips (to filter), stops (filtered), stop_times
+        // Note: Routes must be loaded first to identify ICE routes
         loadRoutes(dir.resolve("routes.txt"));
         loadTrips(dir.resolve("trips.txt"));
+        
+        // NOW load stops, but only those used by ICE trips
+        // We need to scan stop_times first to find used stops? 
+        // Or simpler: just load all stops that are "stations" (location_type=1) or used by ICE trips?
+        // To be safe and fast: Scan stop_times for ICE trips to collect stop IDs, THEN load stops.
+        // collectIceStopIds(dir.resolve("stop_times.txt")); // Removed optimization
+        
+        loadStops(dir.resolve("stops.txt"));
         loadStopTimes(dir.resolve("stop_times.txt"));
         
         System.out.println("GTFS loading complete:");
@@ -63,6 +75,30 @@ public class GtfsLoader {
         return model;
     }
     
+
+    // collectIceStopIds method removed
+
+    /**
+     * Fast extraction of a single CSV field by index
+     */
+    private String getCsvField(String line, int index) {
+        int start = 0;
+        for (int i = 0; i < index; i++) {
+            start = line.indexOf(',', start);
+            if (start == -1) return null;
+            start++; // Skip comma
+        }
+        int end = line.indexOf(',', start);
+        if (end == -1) end = line.length();
+        
+        String value = line.substring(start, end).trim();
+        // Remove quotes if present
+        if (value.startsWith("\"") && value.endsWith("\"")) {
+            return value.substring(1, value.length() - 1);
+        }
+        return value;
+    }
+
     /**
      * Loads stops from stops.txt
      */
@@ -95,9 +131,14 @@ public class GtfsLoader {
                 String stopId = cleanValue(values[stopIdIdx]);
                 if (stopId == null || stopId.isEmpty()) continue;
                 
+                // Filtering removed - loading all stops
+                // if (!iceStopIds.contains(stopId)) {
+                //    continue; 
+                // }
+                
                 // Only load stops (location_type = 0 or empty), skip stations (location_type = 1)
+                // actually we want stations too if they are relevant
                 String locationType = locationTypeIdx >= 0 ? cleanValue(values[locationTypeIdx]) : "0";
-                if ("1".equals(locationType)) continue; // Skip parent stations
                 
                 Resource stop = model.createResource(baseUri + "/stop/" + stopId);
                 stop.addProperty(model.createProperty(baseUri + "#hasStopId"), stopId);
@@ -140,8 +181,8 @@ public class GtfsLoader {
                 batchCount++;
                 
                 // Progress indicator
-                if (batchCount % 10000 == 0) {
-                    System.out.println("  Loaded " + batchCount + " stops...");
+                if (batchCount % 1000 == 0) {
+                    System.out.println("  Loaded " + batchCount + " filtered stops...");
                 }
             }
         }
@@ -179,30 +220,28 @@ public class GtfsLoader {
                 String routeId = cleanValue(values[routeIdIdx]);
                 if (routeId == null || routeId.isEmpty()) continue;
                 
+                String shortName = (routeShortNameIdx >= 0 && values.length > routeShortNameIdx) ? cleanValue(values[routeShortNameIdx]) : "";
+                String longName = (routeLongNameIdx >= 0 && values.length > routeLongNameIdx) ? cleanValue(values[routeLongNameIdx]) : "";
+                String routeType = (routeTypeIdx >= 0 && values.length > routeTypeIdx) ? cleanValue(values[routeTypeIdx]) : "";
+                
+                // ICE Filtering removed
+                // iceRouteIds.add(routeId);
+                
                 Resource route = model.createResource(baseUri + "/route/" + routeId);
                 route.addProperty(model.createProperty(baseUri + "#hasLine"), routeId);
                 
-                if (routeShortNameIdx >= 0 && values.length > routeShortNameIdx) {
-                    String shortName = cleanValue(values[routeShortNameIdx]);
-                    if (shortName != null && !shortName.isEmpty()) {
-                        route.addProperty(model.createProperty(baseUri + "#hasName"), shortName);
-                    }
+                if (shortName != null && !shortName.isEmpty()) {
+                    route.addProperty(model.createProperty(baseUri + "#hasName"), shortName);
                 }
                 
-                if (routeLongNameIdx >= 0 && values.length > routeLongNameIdx) {
-                    String longName = cleanValue(values[routeLongNameIdx]);
-                    if (longName != null && !longName.isEmpty()) {
-                        route.addProperty(model.createProperty(baseUri + "#hasName"), longName);
-                    }
+                if (longName != null && !longName.isEmpty()) {
+                    route.addProperty(model.createProperty(baseUri + "#hasName"), longName);
                 }
                 
-                if (routeTypeIdx >= 0 && values.length > routeTypeIdx) {
-                    String routeType = cleanValue(values[routeTypeIdx]);
-                    if (routeType != null && !routeType.isEmpty()) {
-                        // Map GTFS route_type to transport type
-                        String transportType = mapRouteType(routeType);
-                        route.addProperty(model.createProperty(baseUri + "#hasType"), transportType);
-                    }
+                if (routeType != null && !routeType.isEmpty()) {
+                    // Map GTFS route_type to transport type
+                    String transportType = mapRouteType(routeType);
+                    route.addProperty(model.createProperty(baseUri + "#hasType"), transportType);
                 }
                 
                 route.addProperty(model.createProperty("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
@@ -238,10 +277,13 @@ public class GtfsLoader {
             String[] headers = parseCsvLine(header);
             int tripIdIdx = findIndex(headers, "trip_id");
             int routeIdIdx = findIndex(headers, "route_id");
+            int tripHeadsignIdx = findIndex(headers, "trip_headsign");
             
             String line;
             int batchCount = 0;
-            Map<String, String> tripToRoute = new HashMap<>();
+            // Map<TripID, TripData> to store metadata before writing to model
+            // TripData: RouteID, Headsign
+            Map<String, String[]> tripData = new HashMap<>();
             
             while ((line = reader.readLine()) != null) {
                 String[] values = parseCsvLine(line);
@@ -250,25 +292,39 @@ public class GtfsLoader {
                 String tripId = cleanValue(values[tripIdIdx]);
                 String routeId = cleanValue(values[routeIdIdx]);
                 
-                if (tripId != null && routeId != null) {
-                    tripToRoute.put(tripId, routeId);
+                // Filtering removed
+                String headsign = "";
+                if (tripHeadsignIdx >= 0 && values.length > tripHeadsignIdx) {
+                    headsign = cleanValue(values[tripHeadsignIdx]);
                 }
                 
+                if (headsign == null) headsign = "";
+                
+                tripData.put(tripId, new String[]{routeId, headsign});
+                // iceTripIds.add(tripId);
                 tripsLoaded++;
                 batchCount++;
-                
-                if (batchCount % 100000 == 0) {
+
+                if (batchCount % 1000 == 0 && batchCount > 0) {
                     System.out.println("  Processed " + batchCount + " trips...");
                 }
             }
             
             // Store trip-route mappings in model
-            for (Map.Entry<String, String> entry : tripToRoute.entrySet()) {
-                Resource trip = model.createResource(baseUri + "/trip/" + entry.getKey());
+            for (Map.Entry<String, String[]> entry : tripData.entrySet()) {
+                String tId = entry.getKey();
+                String rId = entry.getValue()[0];
+                String headsign = entry.getValue()[1];
+                
+                Resource trip = model.createResource(baseUri + "/trip/" + tId);
                 trip.addProperty(model.createProperty("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
                     model.createResource(baseUri + "#TransportTrip"));
-                trip.addProperty(model.createProperty(baseUri + "#hasTripId"), entry.getKey());
-                trip.addProperty(model.createProperty(baseUri + "#hasRouteId"), entry.getValue());
+                trip.addProperty(model.createProperty(baseUri + "#hasTripId"), tId);
+                trip.addProperty(model.createProperty(baseUri + "#hasRouteId"), rId);
+                
+                if (headsign != null && !headsign.isEmpty()) {
+                    trip.addProperty(model.createProperty(baseUri + "#hasName"), headsign);
+                }
             }
         }
         
@@ -276,8 +332,7 @@ public class GtfsLoader {
     }
     
     /**
-     * Loads stop_times from stop_times.txt (sampled for performance)
-     * Note: This file is huge (1.1GB), so we sample it heavily
+     * Loads stop_times from stop_times.txt (filtered for ICE trips)
      */
     private void loadStopTimes(Path stopTimesFile) throws IOException {
         if (!Files.exists(stopTimesFile)) {
@@ -285,7 +340,7 @@ public class GtfsLoader {
             return;
         }
         
-        System.out.println("Loading stop_times from " + stopTimesFile + " (sampling for performance)...");
+        System.out.println("Loading stop_times from " + stopTimesFile + " (filtered for ICE/IC trains)...");
         
         try (BufferedReader reader = Files.newBufferedReader(stopTimesFile, StandardCharsets.UTF_8)) {
             String header = reader.readLine();
@@ -300,17 +355,16 @@ public class GtfsLoader {
             
             String line;
             int batchCount = 0;
-            int sampleRate = 1000; // Load every 1000th record to manage size and memory
+            long processedCount = 0;
             
             while ((line = reader.readLine()) != null) {
-                if (batchCount % sampleRate != 0) {
-                    batchCount++;
-                    continue;
+                processedCount++;
+                if (processedCount % 1000000 == 0) {
+                     System.out.println("  Scanned " + processedCount + " lines...");
                 }
-                
+
                 String[] values = parseCsvLine(line);
                 if (values.length <= tripIdIdx || values.length <= stopIdIdx) {
-                    batchCount++;
                     continue;
                 }
                 
@@ -318,12 +372,22 @@ public class GtfsLoader {
                 String stopId = cleanValue(values[stopIdIdx]);
                 
                 if (tripId == null || stopId == null) {
-                    batchCount++;
                     continue;
                 }
                 
+                // Filtering removed
+                // if (!iceTripIds.contains(tripId)) {
+                //    continue;
+                // }
+                
                 // Create departure resource
-                String departureId = tripId + "_" + stopId + "_" + batchCount;
+                // Use a deterministic ID based on trip and stop to avoid duplication
+                String departureId = tripId + "_" + stopId;
+                if (stopSequenceIdx >= 0 && values.length > stopSequenceIdx) {
+                     String seq = cleanValue(values[stopSequenceIdx]);
+                     if (seq != null) departureId += "_" + seq;
+                }
+                
                 Resource departure = model.createResource(baseUri + "/departure/" + departureId);
                 
                 departure.addProperty(model.createProperty("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
@@ -332,16 +396,21 @@ public class GtfsLoader {
                 // Link to stop
                 Resource stop = model.createResource(baseUri + "/stop/" + stopId);
                 departure.addProperty(model.createProperty(baseUri + "#hasStopId"), stopId);
+                departure.addProperty(model.createProperty(baseUri + "#hasStop"), stop);
                 
                 // Link to trip
                 Resource trip = model.createResource(baseUri + "/trip/" + tripId);
                 departure.addProperty(model.createProperty(baseUri + "#hasTripId"), tripId);
-                departure.addProperty(model.createProperty(baseUri + "#hasLine"), trip);
+                departure.addProperty(model.createProperty(baseUri + "#hasTrip"), trip);
+                
+                // We don't link directly to Route (TransportLine) here, but it can be inferred via Trip
+                // departure.addProperty(model.createProperty(baseUri + "#hasLine"), trip); // Old logic linked to trip as line?
                 
                 if (arrivalTimeIdx >= 0 && values.length > arrivalTimeIdx) {
                     String arrivalTime = cleanValue(values[arrivalTimeIdx]);
                     if (arrivalTime != null && !arrivalTime.isEmpty()) {
-                        departure.addProperty(model.createProperty(baseUri + "#hasActualTime"), arrivalTime);
+                        departure.addProperty(model.createProperty(baseUri + "#hasPlannedArrival"), arrivalTime);
+                        departure.addProperty(model.createProperty(baseUri + "#hasActualTime"), arrivalTime); // Default to planned
                     }
                 }
                 
@@ -355,13 +424,13 @@ public class GtfsLoader {
                 stopTimesLoaded++;
                 batchCount++;
                 
-                if (batchCount % 100000 == 0) {
-                    System.out.println("  Processed " + batchCount + " stop times (sampled)...");
+                if (stopTimesLoaded % 10000 == 0) {
+                    System.out.println("  Loaded " + stopTimesLoaded + " scheduled departures (StopTimes)...");
                 }
             }
         }
         
-        System.out.println("Loaded " + stopTimesLoaded + " stop times (sampled)");
+        System.out.println("Loaded " + stopTimesLoaded + " scheduled departures");
     }
     
     /**
@@ -604,129 +673,7 @@ public class GtfsLoader {
      * @param batchSize Number of stops to load per batch
      * @return Total number of stops loaded
      */
-    public int loadStopsBatched(String gtfsDirectory, SparqlInterface sparqlInterface, int batchSize) throws IOException {
-        System.out.println("DEBUG: Starting loadStopsBatched with batchSize=" + batchSize);
-        Path stopsFile = Paths.get(gtfsDirectory, "stops.txt");
-        System.out.println("DEBUG: Looking for stops.txt at " + stopsFile.toAbsolutePath());
-        
-        if (!Files.exists(stopsFile)) {
-            System.err.println("stops.txt not found at " + stopsFile);
-            return 0;
-        }
-        
-        System.out.println("DEBUG: File exists. Opening reader...");
-        
-        int totalLoaded = 0;
-        int currentBatchSize = 0;
-        int batchCount = 0;
-        
-        Model batchModel = ModelFactory.createDefaultModel();
-        batchModel.setNsPrefix("transport", baseUri + "#");
-        batchModel.setNsPrefix("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#");
-        batchModel.setNsPrefix("rdfs", "http://www.w3.org/2000/01/rdf-schema#");
-        
-        try (BufferedReader reader = Files.newBufferedReader(stopsFile, StandardCharsets.UTF_8)) {
-            String header = reader.readLine();
-            if (header == null) return 0;
-            
-            String[] headers = parseCsvLine(header);
-            int stopIdIdx = findIndex(headers, "stop_id");
-            int stopNameIdx = findIndex(headers, "stop_name");
-            int stopLatIdx = findIndex(headers, "stop_lat");
-            int stopLonIdx = findIndex(headers, "stop_lon");
-            int locationTypeIdx = findIndex(headers, "location_type");
-            
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String[] values = parseCsvLine(line);
-                if (values.length <= stopIdIdx) continue;
-                
-                String stopId = cleanValue(values[stopIdIdx]);
-                if (stopId == null || stopId.isEmpty()) continue;
-                
-                // Only load stops (location_type = 0 or empty), skip stations (location_type = 1)
-                String locationType = locationTypeIdx >= 0 ? cleanValue(values[locationTypeIdx]) : "0";
-                if ("1".equals(locationType)) continue; // Skip parent stations
-                
-                Resource stop = batchModel.createResource(baseUri + "/stop/" + stopId);
-                stop.addProperty(batchModel.createProperty(baseUri + "#hasStopId"), stopId);
-                
-                if (stopNameIdx >= 0 && values.length > stopNameIdx) {
-                    String stopName = cleanValue(values[stopNameIdx]);
-                    if (stopName != null && !stopName.isEmpty()) {
-                        stop.addProperty(batchModel.createProperty(baseUri + "#hasStopName"), stopName);
-                    }
-                }
-                
-                if (stopLatIdx >= 0 && values.length > stopLatIdx) {
-                    String lat = cleanValue(values[stopLatIdx]);
-                    if (lat != null && !lat.isEmpty()) {
-                        try {
-                            stop.addProperty(batchModel.createProperty(baseUri + "#hasLatitude"), 
-                                batchModel.createTypedLiteral(Double.parseDouble(lat)));
-                        } catch (NumberFormatException e) {
-                            // Ignore invalid coordinates
-                        }
-                    }
-                }
-                
-                if (stopLonIdx >= 0 && values.length > stopLonIdx) {
-                    String lon = cleanValue(values[stopLonIdx]);
-                    if (lon != null && !lon.isEmpty()) {
-                        try {
-                            stop.addProperty(batchModel.createProperty(baseUri + "#hasLongitude"), 
-                                batchModel.createTypedLiteral(Double.parseDouble(lon)));
-                        } catch (NumberFormatException e) {
-                            // Ignore invalid coordinates
-                        }
-                    }
-                }
-                
-                stop.addProperty(batchModel.createProperty("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
-                    batchModel.createResource(baseUri + "#TransportStop"));
-                
-                currentBatchSize++;
-                totalLoaded++;
-                
-                if (currentBatchSize >= batchSize) {
-                    batchCount++;
-                    boolean success = sparqlInterface.storeModel(batchModel);
-                    
-                    // Retry once on failure
-                    if (!success) {
-                        System.out.println("  Batch " + batchCount + " failed, retrying...");
-                        try { Thread.sleep(1000); } catch (InterruptedException e) {}
-                        success = sparqlInterface.storeModel(batchModel);
-                        if (!success) {
-                            System.err.println("  ERROR: Batch " + batchCount + " failed twice. Some stops may be missing.");
-                        }
-                    }
-                    
-                    batchModel.removeAll();
-                    currentBatchSize = 0;
-                    System.out.println("  Stored batch " + batchCount + " (" + batchSize + " stops). Total loaded: " + totalLoaded);
-                    
-                    // Small delay to let Fuseki catch up
-                    try { Thread.sleep(100); } catch (InterruptedException e) {}
-                }
-            }
-            
-            // Store remaining
-            if (currentBatchSize > 0) {
-                boolean success = sparqlInterface.storeModel(batchModel);
-                if (!success) {
-                    System.out.println("  Final batch failed, retrying...");
-                    try { Thread.sleep(1000); } catch (InterruptedException e) {}
-                    sparqlInterface.storeModel(batchModel);
-                }
-                System.out.println("  Stored final batch of " + currentBatchSize + " stops.");
-            }
-        }
-        
-        System.out.println("Finished loading " + totalLoaded + " stops.");
-        stopsLoaded = totalLoaded;
-        return totalLoaded;
-    }
+    // loadStopsBatched removed as part of ICE optimization cleanup
     
     /**
      * Helper method to load routes into a specific model
@@ -952,5 +899,10 @@ public class GtfsLoader {
         stats.put("stopTimes", stopTimesLoaded);
         return stats;
     }
+
+    /**
+     * Maps GTFS route types to transport ontology types
+     */
+
 }
 

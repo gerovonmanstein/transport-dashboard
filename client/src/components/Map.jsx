@@ -2,7 +2,7 @@ import { useEffect, useImperativeHandle, forwardRef, useRef } from 'react'
 import L from 'leaflet'
 import { fetchRealtimeVehicles } from '../utils/api'
 
-const Map = forwardRef(({ darkMode, mapType, onStationSelect }, ref) => {
+const Map = forwardRef(({ darkMode, mapType, onStationSelect, onVehicleSelect }, ref) => {
   const mapRef = useRef(null)
   const markersRef = useRef([])
   const vehicleMarkersRef = useRef([])
@@ -59,10 +59,10 @@ const Map = forwardRef(({ darkMode, mapType, onStationSelect }, ref) => {
       }
     }
   }, [])
-  
+
   const updateMapLayers = () => {
     if (!mapRef.current) return
-    
+
     // Remove existing layers
     if (baseLayerRef.current) {
       mapRef.current.removeLayer(baseLayerRef.current)
@@ -72,16 +72,16 @@ const Map = forwardRef(({ darkMode, mapType, onStationSelect }, ref) => {
       mapRef.current.removeLayer(railwayLayerRef.current)
       railwayLayerRef.current = null
     }
-    
+
     // Determine base tile layer based on map type and dark mode
     let baseTileUrl
     let baseAttribution
-    
+
     if (mapType === 'railway') {
       // OpenRailwayMap - always use standard tiles
       baseTileUrl = 'https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png'
       baseAttribution = '© OpenRailwayMap contributors'
-      
+
       // In dark mode, add a dark base layer underneath for better contrast
       if (darkMode) {
         // Add dark base layer first (lower z-index)
@@ -99,7 +99,7 @@ const Map = forwardRef(({ darkMode, mapType, onStationSelect }, ref) => {
       // Dark mode: Voyager with labels (same base, but we'll adjust with CSS filter)
       baseTileUrl = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
       baseAttribution = '© OpenStreetMap contributors'
-      
+
       // In dark mode, add railway overlay for train line visibility
       if (darkMode) {
         railwayLayerRef.current = L.tileLayer('https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png', {
@@ -110,7 +110,7 @@ const Map = forwardRef(({ darkMode, mapType, onStationSelect }, ref) => {
         railwayLayerRef.current.addTo(mapRef.current)
       }
     }
-    
+
     // Add base layer
     baseLayerRef.current = L.tileLayer(baseTileUrl, {
       attribution: baseAttribution,
@@ -129,15 +129,15 @@ const Map = forwardRef(({ darkMode, mapType, onStationSelect }, ref) => {
     const updateVehicles = async () => {
       try {
         const vehicles = await fetchRealtimeVehicles()
-        const moving = vehicles.filter(v => 
-          v.latitude && v.longitude && 
-          v.currentStatus !== 'STOPPED_AT' && 
+        const moving = vehicles.filter(v =>
+          v.latitude && v.longitude &&
+          v.currentStatus !== 'STOPPED_AT' &&
           v.currentStatus !== 'INCOMING_AT'
         )
-        
+
         vehicleMarkersRef.current.forEach(m => mapRef.current?.removeLayer(m))
         vehicleMarkersRef.current = []
-        
+
         moving.slice(0, 100).forEach(vehicle => {
           const color = getVehicleColor(vehicle)
           const icon = L.divIcon({
@@ -150,20 +150,25 @@ const Map = forwardRef(({ darkMode, mapType, onStationSelect }, ref) => {
             iconSize: [12, 12],
             iconAnchor: [6, 6]
           })
-          
+
           const marker = L.marker([vehicle.latitude, vehicle.longitude], { icon })
             .addTo(mapRef.current)
-            .bindPopup(`<strong>${vehicle.routeId || 'Vehicle'}</strong><br>${vehicle.type || 'Train'}`)
+            .on('click', () => {
+              if (onVehicleSelect) {
+                onVehicleSelect(vehicle)
+              }
+            })
+          // .bindPopup(`<strong>${vehicle.routeId || 'Vehicle'}</strong><br>${vehicle.type || 'Train'}`) // Removed popup in favor of sidebar selection
           vehicleMarkersRef.current.push(marker)
         })
       } catch (error) {
         console.warn('Error loading vehicles:', error)
       }
     }
-    
+
     updateVehicles()
     updateIntervalRef.current = setInterval(updateVehicles, 10000)
-    
+
     return () => {
       if (updateIntervalRef.current) clearInterval(updateIntervalRef.current)
     }
@@ -175,7 +180,7 @@ const Map = forwardRef(({ darkMode, mapType, onStationSelect }, ref) => {
 const getVehicleColor = (vehicle) => {
   const route = (vehicle.routeId || '').toLowerCase()
   const type = (vehicle.type || '').toLowerCase()
-  
+
   if (route.includes('ice') || route.includes('ic') || route.includes('ec')) return '#e74c3c'
   if (route.startsWith('re') || route.startsWith('rb')) return '#f39c12'
   if (route.startsWith('s') || type.includes('subway')) return '#27ae60'

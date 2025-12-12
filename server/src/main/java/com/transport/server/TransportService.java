@@ -72,7 +72,7 @@ public class TransportService {
                     if (sparqlInterface != null) {
                         try {
                             // Quick test query to see if Fuseki is ready
-                            String testQuery = "ASK { ?s ?p ?o }";
+                            String testQuery = "SELECT * WHERE { ?s ?p ?o } LIMIT 1";
                             sparqlInterface.query(testQuery);
                             
                             // Fuseki is ready, try to load index
@@ -104,8 +104,25 @@ public class TransportService {
                 }
             }
             
-            // If we get here, we've exhausted retries
             System.err.println("⚠ Warning: Could not load station index after " + maxRetries + " attempts. Autocomplete will use slower SPARQL queries.");
+        }).start();
+    }
+
+    /**
+     * Auto-load GTFS data on startup if missing
+     */
+    @PostConstruct
+    public void autoLoadGtfsData() {
+        new Thread(() -> {
+            try {
+                // Wait for Oxigraph to be ready (give it 5 seconds)
+                Thread.sleep(5000); 
+                System.out.println("Checking if GTFS data needs to be loaded...");
+                loadGtfsStaticData("./data/gtfs");
+            } catch (Exception e) {
+                System.err.println("Error in auto-load: " + e.getMessage());
+                e.printStackTrace();
+            }
         }).start();
     }
     
@@ -824,56 +841,41 @@ public class TransportService {
                 "http://transport.example.org/ontology"
             );
             
-            // Check if stops already loaded
-            int existingStops = 0;
+            // Check if ICE routes already loaded
+            int existingRoutes = 0;
             try {
-                List<Map<String, String>> stopResults = sparqlInterface.query("PREFIX transport: <http://transport.example.org/ontology#> SELECT (COUNT(DISTINCT ?stop) AS ?count) WHERE { ?stop a transport:TransportStop . }");
-                if (!stopResults.isEmpty()) {
-                    String countStr = stopResults.get(0).get("count");
+                List<Map<String, String>> routeResults = sparqlInterface.query("PREFIX transport: <http://transport.example.org/ontology#> SELECT (COUNT(DISTINCT ?route) AS ?count) WHERE { ?route a transport:TransportLine ; transport:hasName ?name . FILTER(CONTAINS(?name, \"ICE\")) }");
+                if (!routeResults.isEmpty()) {
+                    String countStr = routeResults.get(0).get("count");
                     if (countStr != null) {
-                        existingStops = Integer.parseInt(countStr);
+                        existingRoutes = Integer.parseInt(countStr);
                     }
                 }
             } catch (Exception e) {
-                System.err.println("Error checking existing stops: " + e.getMessage());
+                System.err.println("Error checking existing routes: " + e.getMessage());
             }
             
-            // Load stops first (most important for autocomplete) - skip if already loaded
-            System.out.println("DEBUG: existingStops = " + existingStops);
-            if (existingStops < 200000) {
-                System.out.println("Step 1: Loading stops (batched)...");
-                // Use batch loading to avoid OOM - batch size 5000
-                int loaded = loader.loadStopsBatched(absolutePath, sparqlInterface, 5000);
-                System.out.println("✓ Stops stored successfully: " + loaded);
+            // Load if empty
+            System.out.println("DEBUG: existing ICE Routes = " + existingRoutes);
+            if (existingRoutes == 0) {
+                System.out.println("Loading all GTFS data...");
+                // Just use the main load method which now does filtering
+                // We don't need batched loading for the reduced dataset
+                Model fullModel = loader.loadGtfsData(absolutePath);
+                
+                System.out.println("Loading full GTFS data set...");
+                loader.loadGtfsData(absolutePath);
+                
+                // loadStopTimesBatched removed
             } else {
-                System.out.println("Step 1: Skipping stops (already loaded: " + existingStops + ")");
+                System.out.println("Skipping loading (Data might already exist)");
             }
             
-            // Load routes
-            System.out.println("Step 2: Loading routes...");
-            Model routesModel = loader.loadRoutesOnly(absolutePath);
-            if (!routesModel.isEmpty()) {
-                System.out.println("Storing " + routesModel.size() + " route statements...");
-                sparqlInterface.storeModel(routesModel);
-                routesModel.close();
-                System.out.println("✓ Routes stored successfully");
-            }
-            
-            // Load trips - SKIPPED to prevent OOM and rely on in-memory lookup
-            System.out.println("Step 3: Skipping loading trips into Fuseki (using in-memory lookup instead)");
-            /*
-            System.out.println("Step 3: Loading trips...");
-            Model tripsModel = loader.loadTripsOnly(absolutePath);
-            if (!tripsModel.isEmpty()) {
-                System.out.println("Storing " + tripsModel.size() + " trip statements...");
-                sparqlInterface.storeModel(tripsModel);
-                tripsModel.close();
-                System.out.println("✓ Trips stored successfully");
-            }
-            */
+            // Obsolete steps for route/trip loading removed
+
             
             // Skip stop_times loading - departures are now fetched on-demand from available data sources
-            System.out.println("Step 4: Skipped (departures are fetched on-demand)");
+            System.out.println("Step 2: Departure logic is on-demand");
             
             // Get statistics
             Map<String, Integer> stats = loader.getStatistics();

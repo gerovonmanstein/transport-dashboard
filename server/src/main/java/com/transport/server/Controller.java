@@ -361,8 +361,8 @@ public class Controller implements WebMvcConfigurer {
         // Check Oxigraph - try SPARQL query instead of ping (more reliable)
         Map<String, Object> oxigraphStatus = new HashMap<>();
         try {
-            // Try a simple SPARQL ASK query to verify Oxigraph is responding
-            String testQuery = "ASK { ?s ?p ?o }";
+            // Try a simple SELECT query to verify Oxigraph is responding
+            String testQuery = "SELECT * WHERE { ?s ?p ?o } LIMIT 1";
             transportService.getSparqlInterface().query(testQuery);
             // If query succeeds, Oxigraph is running
             oxigraphStatus.put("running", true);
@@ -438,7 +438,7 @@ public class Controller implements WebMvcConfigurer {
                 WHERE {
                     { ?stop a transport:TransportStop . }
                     UNION
-                    { ?route a transport:TransportRoute . }
+                    { ?route a transport:TransportLine . }
                     UNION
                     { ?trip a transport:TransportTrip . }
                     UNION

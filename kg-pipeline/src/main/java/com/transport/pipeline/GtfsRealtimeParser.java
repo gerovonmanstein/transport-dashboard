@@ -23,6 +23,9 @@ public class GtfsRealtimeParser {
     private final String ontologyBaseUri;
     private Map<String, String> tripToRoute = new HashMap<>();  // tripId -> routeId
     private Map<String, String> routeToShortName = new HashMap<>();  // routeId -> route_short_name
+    private final java.util.Set<String> iceRouteIds = new java.util.HashSet<>(); // Kept for API compat but unused
+
+
     
     public GtfsRealtimeParser(String ontologyBaseUri) {
         this.ontologyBaseUri = ontologyBaseUri;
@@ -43,37 +46,7 @@ public class GtfsRealtimeParser {
                 return;
             }
             
-            // Load trips.txt: tripId -> routeId
-            java.io.File tripsFile = new java.io.File(dir, "trips.txt");
-            if (tripsFile.exists()) {
-                try (java.io.BufferedReader reader = new java.io.BufferedReader(
-                        new java.io.FileReader(tripsFile, java.nio.charset.StandardCharsets.UTF_8))) {
-                    String header = reader.readLine();
-                    if (header != null) {
-                        String[] headers = header.split(",");
-                        int routeIdIdx = -1, tripIdIdx = -1;
-                        for (int i = 0; i < headers.length; i++) {
-                            if (headers[i].trim().equals("route_id")) routeIdIdx = i;
-                            if (headers[i].trim().equals("trip_id")) tripIdIdx = i;
-                        }
-                        
-                        if (routeIdIdx >= 0 && tripIdIdx >= 0) {
-                            String line;
-                            while ((line = reader.readLine()) != null) {
-                                String[] values = line.split(",");
-                                if (values.length > Math.max(routeIdIdx, tripIdIdx)) {
-                                    String tripId = values[tripIdIdx].trim();
-                                    String routeId = values[routeIdIdx].trim();
-                                    if (!tripId.isEmpty() && !routeId.isEmpty()) {
-                                        tripToRoute.put(tripId, routeId);
-                                    }
-                                }
-                            }
-                            System.out.println("Loaded " + tripToRoute.size() + " trip-to-route mappings");
-                        }
-                    }
-                }
-            }
+            /* Trips loading moved after routes to support filtering */
             
             // Load routes.txt: routeId -> route_short_name
             java.io.File routesFile = new java.io.File(dir, "routes.txt");
@@ -96,12 +69,45 @@ public class GtfsRealtimeParser {
                                 if (values.length > Math.max(routeIdIdx, shortNameIdx)) {
                                     String routeId = values[routeIdIdx].trim();
                                     String shortName = values[shortNameIdx].trim();
-                                    if (!routeId.isEmpty() && !shortName.isEmpty()) {
-                                        routeToShortName.put(routeId, shortName);
-                                    }
+                                    
+                                    // Filtering removed
+                                    routeToShortName.put(routeId, shortName);
+                                    // iceRouteIds.add(routeId);
                                 }
                             }
                             System.out.println("Loaded " + routeToShortName.size() + " route short names");
+                        }
+                    }
+                }
+            }
+            
+            // Load trips.txt: tripId -> routeId (Now filtering by ICE routes)
+            java.io.File tripsFile = new java.io.File(dir, "trips.txt");
+            if (tripsFile.exists()) {
+                try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                        new java.io.FileReader(tripsFile, java.nio.charset.StandardCharsets.UTF_8))) {
+                    String header = reader.readLine();
+                    if (header != null) {
+                        String[] headers = header.split(",");
+                        int routeIdIdx = -1, tripIdIdx = -1;
+                        for (int i = 0; i < headers.length; i++) {
+                            if (headers[i].trim().equals("route_id")) routeIdIdx = i;
+                            if (headers[i].trim().equals("trip_id")) tripIdIdx = i;
+                        }
+                        
+                        if (routeIdIdx >= 0 && tripIdIdx >= 0) {
+                            String line;
+                            while ((line = reader.readLine()) != null) {
+                                String[] values = line.split(",");
+                                if (values.length > Math.max(routeIdIdx, tripIdIdx)) {
+                                    String tripId = values[tripIdIdx].trim();
+                                    String routeId = values[routeIdIdx].trim();
+                                    
+                                    // Filtering removed
+                                    tripToRoute.put(tripId, routeId);
+                                }
+                            }
+                            System.out.println("Loaded " + tripToRoute.size() + " trip-to-route mappings");
                         }
                     }
                 }
@@ -138,8 +144,13 @@ public class GtfsRealtimeParser {
                 
                 if (entity.hasTripUpdate()) {
                     TripUpdate tripUpdate = entity.getTripUpdate();
-                    Map<String, Object> update = processTripUpdate(entityId, tripUpdate);
-                    data.addTripUpdate(update);
+                    // Filtering removed
+                    boolean isRelevant = true;
+                    
+                    if (isRelevant) {
+                        Map<String, Object> update = processTripUpdate(entityId, tripUpdate);
+                        data.addTripUpdate(update);
+                    }
                 }
                 
                 if (entity.hasAlert()) {

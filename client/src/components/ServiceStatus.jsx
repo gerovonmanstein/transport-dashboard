@@ -18,7 +18,7 @@ export default function ServiceStatus({ darkMode, status }) {
           WHERE {
             { ?stop a transport:TransportStop . }
             UNION
-            { ?route a transport:TransportRoute . }
+            { ?route a transport:TransportLine . }
             UNION
             { ?trip a transport:TransportTrip . }
             UNION
@@ -192,7 +192,7 @@ export default function ServiceStatus({ darkMode, status }) {
           )}
           {gtfsStats.stops === 0 && oxigraph?.ready && (
             <div className="gtfs-status-warning">
-              ⚠ No GTFS data found. Load data via API.
+              ⚠ No GTFS data found. Auto-loading in background... (Refresh in ~1 min)
             </div>
           )}
         </div>
@@ -207,4 +207,3 @@ export default function ServiceStatus({ darkMode, status }) {
     </div>
   )
 }
-
