@@ -6,7 +6,7 @@ export default function ServiceStatus({ darkMode, status }) {
 
   useEffect(() => {
     if (!status) return
-    
+
     const fetchGtfsStatsDirect = async () => {
       try {
         const query = encodeURIComponent(`
@@ -46,7 +46,7 @@ export default function ServiceStatus({ darkMode, status }) {
     }
 
     const fetchGtfsStats = async () => {
-      if (!status.fuseki?.ready) return
+      if (!status.oxigraph?.ready) return
       try {
         const statsRes = await fetch(`${API_BASE_URL}/gtfs-stats`)
         if (statsRes.ok) {
@@ -73,7 +73,7 @@ export default function ServiceStatus({ darkMode, status }) {
     )
   }
 
-  const { springBootServer, fuseki, stationIndex, allServicesReady } = status
+  const { springBootServer, oxigraph, stationIndex, allServicesReady } = status
 
   const StatusBadge = ({ ready, children }) => (
     <span className={`status-badge ${ready ? 'status-ready' : 'status-error'}`}>
@@ -99,11 +99,11 @@ export default function ServiceStatus({ darkMode, status }) {
           {allServicesReady ? 'All Ready' : 'Starting...'}
         </div>
       </div>
-      
+
       {!allServicesReady && (
-        <div style={{ 
-          padding: '12px', 
-          background: darkMode ? 'rgba(239, 68, 68, 0.1)' : '#fee2e2', 
+        <div style={{
+          padding: '12px',
+          background: darkMode ? 'rgba(239, 68, 68, 0.1)' : '#fee2e2',
           border: `1px solid ${darkMode ? 'rgba(239, 68, 68, 0.3)' : '#fecaca'}`,
           borderRadius: '6px',
           marginBottom: '16px',
@@ -131,16 +131,16 @@ export default function ServiceStatus({ darkMode, status }) {
 
           <div className="status-item">
             <div className="status-item-header">
-              <span className="status-item-name">Fuseki (SPARQL)</span>
-              <StatusBadge ready={fuseki?.ready}>
-                {fuseki?.ready ? 'Running' : 'Down'}
+              <span className="status-item-name">Oxigraph (SPARQL)</span>
+              <StatusBadge ready={oxigraph?.ready}>
+                {oxigraph?.ready ? 'Running' : 'Down'}
               </StatusBadge>
             </div>
-            {fuseki?.port && (
-              <div className="status-item-detail">Port: {fuseki.port}</div>
+            {oxigraph?.port && (
+              <div className="status-item-detail">Port: {oxigraph.port}</div>
             )}
-            {fuseki?.error && (
-              <div className="status-item-error">{fuseki.error}</div>
+            {oxigraph?.error && (
+              <div className="status-item-error">{oxigraph.error}</div>
             )}
           </div>
 
@@ -164,24 +164,24 @@ export default function ServiceStatus({ darkMode, status }) {
         <div className="status-section">
           <div className="status-section-title">GTFS Data Statistics</div>
           <div className="stats-grid">
-            <StatItem 
-              label="Stops" 
-              value={gtfsStats.stops?.toLocaleString() || '0'} 
+            <StatItem
+              label="Stops"
+              value={gtfsStats.stops?.toLocaleString() || '0'}
               icon="📍"
             />
-            <StatItem 
-              label="Routes" 
-              value={gtfsStats.routes?.toLocaleString() || '0'} 
+            <StatItem
+              label="Routes"
+              value={gtfsStats.routes?.toLocaleString() || '0'}
               icon="🛤️"
             />
-            <StatItem 
-              label="Trips" 
-              value={gtfsStats.trips?.toLocaleString() || '0'} 
+            <StatItem
+              label="Trips"
+              value={gtfsStats.trips?.toLocaleString() || '0'}
               icon="🚂"
             />
-            <StatItem 
-              label="Departures" 
-              value={gtfsStats.departures?.toLocaleString() || '0'} 
+            <StatItem
+              label="Departures"
+              value={gtfsStats.departures?.toLocaleString() || '0'}
               icon="🚉"
             />
           </div>
@@ -190,7 +190,7 @@ export default function ServiceStatus({ darkMode, status }) {
               ✓ GTFS data loaded: {gtfsStats.stops.toLocaleString()} stops, {gtfsStats.routes.toLocaleString()} routes, {gtfsStats.trips.toLocaleString()} trips, {gtfsStats.departures?.toLocaleString() || '0'} departures
             </div>
           )}
-          {gtfsStats.stops === 0 && fuseki?.ready && (
+          {gtfsStats.stops === 0 && oxigraph?.ready && (
             <div className="gtfs-status-warning">
               ⚠ No GTFS data found. Load data via API.
             </div>
@@ -198,7 +198,7 @@ export default function ServiceStatus({ darkMode, status }) {
         </div>
       )}
 
-      {!gtfsStats && fuseki?.ready && (
+      {!gtfsStats && oxigraph?.ready && (
         <div className="status-section">
           <div className="status-section-title">GTFS Data</div>
           <div className="gtfs-status-loading">Loading statistics...</div>

@@ -27,11 +27,10 @@ stop_by_pid_file() {
     fi
 }
 
-# Stop Fuseki
-echo "1. Stopping Fuseki..."
-stop_by_pid_file "Fuseki" "$PROJECT_DIR/data/fuseki/.pid"
-stop_by_pid_file "Fuseki" "$PID_DIR/fuseki.pid"
-pkill -f "fuseki-server" 2>/dev/null && echo "   ✓ Fuseki processes stopped" || echo "   ⚠ No Fuseki processes found"
+# Stop Oxigraph
+echo "1. Stopping Oxigraph..."
+taskkill.exe /F /IM oxigraph.exe >/dev/null 2>&1 || true
+pkill -f "oxigraph" 2>/dev/null && echo "   ✓ Oxigraph processes stopped" || echo "   ⚠ No Oxigraph processes found"
 
 # Stop Spring Boot Server
 echo ""
@@ -72,7 +71,6 @@ echo "7. Cleaning up PID files..."
 rm -f "$PID_DIR"/*.pid 2>/dev/null
 rm -f "$REALTIME_DIR/.update_pid" 2>/dev/null
 rm -f "$LOGS_DIR/.server_pid" 2>/dev/null
-rm -f "$PROJECT_DIR/data/fuseki/.pid" 2>/dev/null
 echo "   ✓ Cleanup complete"
 
 echo ""

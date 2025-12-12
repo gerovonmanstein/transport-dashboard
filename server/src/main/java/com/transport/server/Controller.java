@@ -306,7 +306,7 @@ public class Controller implements WebMvcConfigurer {
     
     /**
      * Reload station index endpoint
-     * Forces a reload of the station index from Fuseki
+     * Forces a reload of the station index from Oxigraph
      * @return Status of reload
      */
     @PostMapping("/reload-station-index")
@@ -358,16 +358,16 @@ public class Controller implements WebMvcConfigurer {
         serverStatus.put("ready", true);
         status.put("springBootServer", serverStatus);
         
-        // Check Fuseki - try SPARQL query instead of ping (more reliable)
-        Map<String, Object> fusekiStatus = new HashMap<>();
+        // Check Oxigraph - try SPARQL query instead of ping (more reliable)
+        Map<String, Object> oxigraphStatus = new HashMap<>();
         try {
-            // Try a simple SPARQL ASK query to verify Fuseki is responding
+            // Try a simple SPARQL ASK query to verify Oxigraph is responding
             String testQuery = "ASK { ?s ?p ?o }";
             transportService.getSparqlInterface().query(testQuery);
-            // If query succeeds, Fuseki is running
-            fusekiStatus.put("running", true);
-            fusekiStatus.put("port", 3030);
-            fusekiStatus.put("ready", true);
+            // If query succeeds, Oxigraph is running
+            oxigraphStatus.put("running", true);
+            oxigraphStatus.put("port", 3030);
+            oxigraphStatus.put("ready", true);
         } catch (Exception e) {
             // If query fails, try HTTP connection check as fallback
             try {
@@ -379,23 +379,23 @@ public class Controller implements WebMvcConfigurer {
                 int responseCode = connection.getResponseCode();
                 
                 if (responseCode >= 200 && responseCode < 500) {
-                    fusekiStatus.put("running", true);
-                    fusekiStatus.put("port", 3030);
-                    fusekiStatus.put("ready", true);
+                    oxigraphStatus.put("running", true);
+                    oxigraphStatus.put("port", 3030);
+                    oxigraphStatus.put("ready", true);
                 } else {
-                    fusekiStatus.put("running", false);
-                    fusekiStatus.put("port", 3030);
-                    fusekiStatus.put("ready", false);
-                    fusekiStatus.put("error", "HTTP " + responseCode);
+                    oxigraphStatus.put("running", false);
+                    oxigraphStatus.put("port", 3030);
+                    oxigraphStatus.put("ready", false);
+                    oxigraphStatus.put("error", "HTTP " + responseCode);
                 }
             } catch (Exception e2) {
-                fusekiStatus.put("running", false);
-                fusekiStatus.put("port", 3030);
-                fusekiStatus.put("ready", false);
-                fusekiStatus.put("error", e2.getMessage() != null ? e2.getMessage() : "Connection failed");
+                oxigraphStatus.put("running", false);
+                oxigraphStatus.put("port", 3030);
+                oxigraphStatus.put("ready", false);
+                oxigraphStatus.put("error", e2.getMessage() != null ? e2.getMessage() : "Connection failed");
             }
         }
-        status.put("fuseki", fusekiStatus);
+        status.put("oxigraph", oxigraphStatus);
         
         // Check station index
         Map<String, Object> indexStatus = new HashMap<>();
@@ -409,7 +409,7 @@ public class Controller implements WebMvcConfigurer {
         
         // Overall readiness (all critical services must be ready)
         boolean allReady = (Boolean) serverStatus.get("ready") && 
-                          (Boolean) fusekiStatus.get("ready") && 
+                          (Boolean) oxigraphStatus.get("ready") && 
                           (Boolean) indexStatus.get("ready");
         status.put("allServicesReady", allReady);
         

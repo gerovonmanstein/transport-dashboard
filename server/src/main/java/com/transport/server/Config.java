@@ -32,8 +32,12 @@ public class Config {
     public static final String GTFS_STATIC_FEED_BASE_URL = "https://gtfs.de/feeds/";
     
     // SPARQL Endpoint Configuration
-    public static final String SPARQL_ENDPOINT_URL = "http://localhost:3030/transport/sparql";
-    public static final String SPARQL_UPDATE_URL = "http://localhost:3030/transport/update";
+    // SPARQL Endpoint Configuration
+    private static final String DEFAULT_SPARQL_HOST = "localhost";
+    private static final String SPARQL_HOST = System.getenv("SPARQL_HOST") != null ? System.getenv("SPARQL_HOST") : DEFAULT_SPARQL_HOST;
+    
+    public static final String SPARQL_ENDPOINT_URL = "http://" + SPARQL_HOST + ":3030/query";
+    public static final String SPARQL_UPDATE_URL = "http://" + SPARQL_HOST + ":3030/update";
     
     // Server Configuration
     public static final int SERVER_PORT = 8080;
