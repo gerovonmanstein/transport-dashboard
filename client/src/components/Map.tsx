@@ -199,34 +199,46 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
             railwayLayerRef.current = null
         }
 
-        let baseTileUrl: string
-        let baseAttribution: string
-
         if (mapType === 'railway') {
-            baseTileUrl = 'https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png'
-            baseAttribution = '© OpenRailwayMap contributors'
-
+            // Railway mode
             if (darkMode) {
-                const darkBase = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                // ORIGINAL WORKING: dark_all at 0.6 opacity as base, then railway overlay
+                baseLayerRef.current = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
                     attribution: '© OpenStreetMap contributors',
                     maxZoom: 19,
                     opacity: 0.6
                 })
-                darkBase.addTo(mapRef.current)
-                railwayLayerRef.current = darkBase
+                baseLayerRef.current.addTo(mapRef.current)
+            } else {
+                // FIX: Light mode was missing base layer - add voyager
+                baseLayerRef.current = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+                    attribution: '© OpenStreetMap contributors',
+                    maxZoom: 19
+                })
+                baseLayerRef.current.addTo(mapRef.current)
             }
+            // Add OpenRailwayMap overlay on top
+            railwayLayerRef.current = L.tileLayer('https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png', {
+                attribution: '© OpenRailwayMap contributors',
+                maxZoom: 19
+            })
+            railwayLayerRef.current.addTo(mapRef.current)
         } else {
-            baseTileUrl = darkMode
-                ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-                : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
-            baseAttribution = '© OpenStreetMap contributors'
+            // Street mode
+            if (darkMode) {
+                // FIX: Use Stadia Alidade Smooth Dark - a visible dark theme
+                baseLayerRef.current = L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png', {
+                    attribution: '© OpenStreetMap contributors, © Stadia Maps',
+                    maxZoom: 19
+                })
+            } else {
+                baseLayerRef.current = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+                    attribution: '© OpenStreetMap contributors',
+                    maxZoom: 19
+                })
+            }
+            baseLayerRef.current.addTo(mapRef.current)
         }
-
-        baseLayerRef.current = L.tileLayer(baseTileUrl, {
-            attribution: baseAttribution,
-            maxZoom: 19
-        })
-        baseLayerRef.current.addTo(mapRef.current)
     }
 
     useEffect(() => {

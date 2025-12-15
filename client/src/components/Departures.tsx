@@ -129,7 +129,7 @@ export default function Departures({ departures, selectedStation, loading, hasMo
                             fontSize: '13px',
                             fontWeight: 600,
                             color: theme.textSecondary,
-                            background: darkMode ? 'rgba(0,0,0,0.2)' : '#f3f4f6',
+                            background: theme.bgHover,
                             borderBottom: `1px solid ${theme.border}`,
                             borderTop: index > 0 ? `1px solid ${theme.border}` : 'none'
                         }}
