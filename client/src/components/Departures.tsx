@@ -5,7 +5,6 @@ interface Props {
     departures: Departure[]
     selectedStation: Station | null
     loading?: boolean
-    progress?: number
     hasMore?: boolean
     loadingMore?: boolean
     onLoadMore?: () => void
@@ -27,7 +26,7 @@ const TRAIN_COLORS: Record<string, { bg: string; text: string }> = {
     'EC': { bg: '#ec0016', text: '#ffffff' },
 }
 
-export default function Departures({ departures, selectedStation, loading, progress = 0, hasMore, loadingMore, onLoadMore, darkMode = false }: Props) {
+export default function Departures({ departures, selectedStation, loading, hasMore, loadingMore, onLoadMore, darkMode = false }: Props) {
     // Dark mode color scheme
     const theme = {
         bg: darkMode ? '#1f2937' : '#ffffff',

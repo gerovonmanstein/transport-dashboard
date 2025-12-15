@@ -1,9 +1,5 @@
 @import 'leaflet/dist/leaflet.css';
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-
 * {
   margin: 0;
   padding: 0;
@@ -20,12 +16,10 @@ body {
   height: 100vh;
 }
 
+/* Map */
 .fullscreen-map {
   position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0;
   z-index: 0;
 }
 
@@ -33,6 +27,7 @@ body {
   filter: brightness(0.75) contrast(1.2) saturate(0.9);
 }
 
+/* Panel */
 .panel {
   position: fixed;
   background: rgba(255, 255, 255, 0.95);
@@ -53,6 +48,17 @@ body {
   color: #1f2937;
 }
 
+.dark-mode .panel {
+  background: rgba(17, 24, 39, 0.95) !important;
+  border-color: rgba(75, 85, 99, 0.5) !important;
+  color: #f3f4f6 !important;
+}
+
+.dark-mode .panel h2 {
+  color: #f3f4f6 !important;
+}
+
+/* Inputs */
 .input-group {
   margin-bottom: 16px;
 }
@@ -65,8 +71,7 @@ body {
   margin-bottom: 8px;
 }
 
-.input-group input,
-.input-group select {
+.input-group input {
   width: 100%;
   padding: 10px;
   border: 2px solid #e5e7eb;
@@ -75,12 +80,48 @@ body {
   transition: border-color 0.2s;
 }
 
-.input-group input:focus,
-.input-group select:focus {
+.input-group input:focus {
   outline: none;
   border-color: #0065BD;
 }
 
+.dark-mode .input-group label {
+  color: #d1d5db;
+}
+
+.dark-mode .input-group input {
+  background: #374151;
+  border-color: #4b5563;
+  color: #f3f4f6;
+}
+
+/* Buttons */
+.btn {
+  padding: 10px 20px;
+  border: none;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #0065BD 0%, #003865 100%);
+  color: white;
+}
+
+.btn-primary:hover {
+  background: linear-gradient(135deg, #0077d4 0%, #004a8a 100%);
+  transform: scale(1.02);
+}
+
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Autocomplete */
 .autocomplete-container {
   position: relative;
 }
@@ -113,86 +154,6 @@ body {
   border-left: 3px solid #0065BD;
 }
 
-.departure-item {
-  /* Styles are now applied inline in the component for dynamic color coding */
-  transition: all 0.2s;
-}
-
-.departure-item:hover {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-  transform: translateY(-1px);
-}
-
-.btn {
-  padding: 10px 20px;
-  border: none;
-  border-radius: 8px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.btn-primary {
-  background: linear-gradient(135deg, #0065BD 0%, #003865 100%);
-  color: white;
-}
-
-.btn-primary:hover {
-  background: linear-gradient(135deg, #0077d4 0%, #004a8a 100%);
-  transform: scale(1.05);
-}
-
-.btn-secondary {
-  background: #e5e7eb;
-  color: #374151;
-}
-
-.btn-secondary:hover {
-  background: #d1d5db;
-}
-
-.status-badge {
-  padding: 4px 8px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.status-ready {
-  background: #d1fae5;
-  color: #065f46;
-}
-
-.status-error {
-  background: #fee2e2;
-  color: #991b1b;
-}
-
-.dark-mode {
-  color-scheme: dark;
-}
-
-.dark-mode .panel {
-  background: rgba(17, 24, 39, 0.95) !important;
-  border-color: rgba(75, 85, 99, 0.5) !important;
-  color: #f3f4f6 !important;
-}
-
-.dark-mode .panel h2 {
-  color: #f3f4f6 !important;
-}
-
-.dark-mode .input-group label {
-  color: #d1d5db;
-}
-
-.dark-mode .input-group input,
-.dark-mode .input-group select {
-  background: #374151;
-  border-color: #4b5563;
-  color: #f3f4f6;
-}
-
 .dark-mode .autocomplete-dropdown {
   background: rgba(31, 41, 55, 0.98);
   border-color: #4b5563;
@@ -206,12 +167,7 @@ body {
   background: #374151;
 }
 
-.dark-mode .departure-item {
-  background: #374151;
-  border-color: #4b5563;
-  color: #f3f4f6;
-}
-
+/* Scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
 }
@@ -230,342 +186,13 @@ body {
   background: #94a3b8;
 }
 
-/* Service Status Component */
-.service-status {
-  margin-top: 24px;
-  padding-top: 16px;
-  border-top: 1px solid #e5e7eb;
-}
-
-.service-status[data-dark="true"],
-.panel[data-dark="true"] {
-  border-top-color: rgba(75, 85, 99, 0.5);
-}
-
-.status-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-}
-
-.status-header h2,
-.status-header h3 {
-  font-size: 20px;
-  font-weight: bold;
-  color: #1f2937;
-  margin: 0;
-}
-
-.dark-mode .status-header h2,
-.dark-mode .status-header h3 {
-  color: #f3f4f6;
-}
-
-.status-indicator {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.status-indicator.ready {
-  color: #0065BD;
-}
-
-.status-indicator.starting {
-  color: #d97706;
-}
-
-.status-indicator.error {
-  color: #dc2626;
-}
-
-.service-status[data-dark="true"] .status-indicator.ready,
-.panel[data-dark="true"] .status-indicator.ready {
-  color: #4da6ff;
-}
-
-.service-status[data-dark="true"] .status-indicator.starting,
-.panel[data-dark="true"] .status-indicator.starting {
-  color: #fbbf24;
-}
-
-.service-status[data-dark="true"] .status-indicator.error,
-.panel[data-dark="true"] .status-indicator.error {
-  color: #f87171;
-}
-
-.status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: pulse 2s infinite;
-}
-
-@keyframes pulse {
-
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.5;
-  }
-}
-
-.status-section {
-  margin-bottom: 16px;
-}
-
-.status-section:last-child {
-  margin-bottom: 0;
-}
-
-.status-section-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: #6b7280;
-  margin-bottom: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.service-status[data-dark="true"] .status-section-title,
-.panel[data-dark="true"] .status-section-title {
-  color: #9ca3af;
-}
-
-.status-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.status-item {
-  padding: 10px;
-  background: #f9fafb;
-  border-radius: 6px;
-  border: 1px solid #e5e7eb;
-}
-
-.service-status[data-dark="true"] .status-item,
-.panel[data-dark="true"] .status-item {
-  background: rgba(31, 41, 55, 0.5);
-  border-color: rgba(75, 85, 99, 0.5);
-}
-
-.status-item-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 4px;
-}
-
-.status-item-name {
-  font-size: 13px;
-  font-weight: 500;
-  color: #374151;
-}
-
-.service-status[data-dark="true"] .status-item-name,
-.panel[data-dark="true"] .status-item-name {
-  color: #e5e7eb;
-}
-
-.status-item-detail {
-  font-size: 11px;
-  color: #6b7280;
-  margin-top: 4px;
-}
-
-.service-status[data-dark="true"] .status-item-detail,
-.panel[data-dark="true"] .status-item-detail {
-  color: #9ca3af;
-}
-
-.status-item-error {
-  font-size: 11px;
-  color: #dc2626;
-  margin-top: 4px;
-}
-
-.service-status[data-dark="true"] .status-item-error,
-.panel[data-dark="true"] .status-item-error {
-  color: #f87171;
-}
-
-.status-badge {
-  padding: 4px 8px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.status-badge.status-ready {
-  background: #e6f2ff;
-  color: #0065BD;
-}
-
-.status-badge.status-error {
-  background: #fee2e2;
-  color: #991b1b;
-}
-
-.service-status[data-dark="true"] .status-badge.status-ready,
-.panel[data-dark="true"] .status-badge.status-ready {
-  background: rgba(0, 101, 189, 0.2);
-  color: #4da6ff;
-}
-
-.service-status[data-dark="true"] .status-badge.status-error,
-.panel[data-dark="true"] .status-badge.status-error {
-  background: rgba(239, 68, 68, 0.2);
-  color: #f87171;
-}
-
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.stat-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px;
-  background: #f9fafb;
-  border-radius: 6px;
-  border: 1px solid #e5e7eb;
-}
-
-.service-status[data-dark="true"] .stat-item,
-.panel[data-dark="true"] .stat-item {
-  background: rgba(31, 41, 55, 0.5);
-  border-color: rgba(75, 85, 99, 0.5);
-}
-
-.stat-icon {
-  font-size: 20px;
-}
-
-.stat-content {
-  flex: 1;
-}
-
-.stat-label {
-  font-size: 10px;
-  color: #6b7280;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 2px;
-}
-
-.service-status[data-dark="true"] .stat-label,
-.panel[data-dark="true"] .stat-label {
-  color: #9ca3af;
-}
-
-.stat-value {
-  font-size: 16px;
-  font-weight: 600;
-  color: #1f2937;
-}
-
-.service-status[data-dark="true"] .stat-value,
-.panel[data-dark="true"] .stat-value {
-  color: #f3f4f6;
-}
-
-.gtfs-status-success {
-  padding: 8px 12px;
-  background: #e6f2ff;
-  border: 1px solid #0065BD;
-  border-radius: 6px;
-  font-size: 12px;
-  color: #0065BD;
-  font-weight: 500;
-}
-
-.service-status[data-dark="true"] .gtfs-status-success,
-.panel[data-dark="true"] .gtfs-status-success {
-  background: rgba(0, 101, 189, 0.2);
-  border-color: rgba(0, 101, 189, 0.3);
-  color: #4da6ff;
-}
-
-.gtfs-status-warning {
-  padding: 8px 12px;
-  background: #fef3c7;
-  border: 1px solid #fcd34d;
-  border-radius: 6px;
-  font-size: 12px;
-  color: #92400e;
-  font-weight: 500;
-}
-
-.service-status[data-dark="true"] .gtfs-status-warning,
-.panel[data-dark="true"] .gtfs-status-warning {
-  background: rgba(245, 158, 11, 0.2);
-  border-color: rgba(245, 158, 11, 0.3);
-  color: #fbbf24;
-}
-
-.gtfs-status-loading {
-  padding: 8px 12px;
-  background: #f3f4f6;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
-  font-size: 12px;
-  color: #6b7280;
-  text-align: center;
-}
-
-.service-status[data-dark="true"] .gtfs-status-loading,
-.panel[data-dark="true"] .gtfs-status-loading {
-  background: rgba(31, 41, 55, 0.5);
-  border-color: rgba(75, 85, 99, 0.5);
-  color: #9ca3af;
-}
-
-.status-loading {
-  padding: 16px;
-  text-align: center;
-  color: #6b7280;
-  font-size: 12px;
-}
-
-.service-status[data-dark="true"] .status-loading,
-.panel[data-dark="true"] .status-loading {
-  color: #9ca3af;
-}
-
-/* Dark mode for TopBar */
-.dark-mode #top-bar,
-.dark-mode .top-bar {
+/* Dark mode controls */
+.dark-mode #top-bar {
   background: rgba(17, 24, 39, 0.95) !important;
   border-color: rgba(75, 85, 99, 0.5) !important;
   color: #f3f4f6 !important;
 }
 
-.dark-mode #top-bar h1,
-.dark-mode .top-bar h1 {
-  color: #f3f4f6 !important;
-}
-
-/* Dark mode for DarkModeToggle */
-.dark-mode button[aria-label="Toggle dark mode"] {
-  background: rgba(17, 24, 39, 0.95) !important;
-  border-color: rgba(75, 85, 99, 0.5) !important;
-  color: #f3f4f6 !important;
-}
-
-/* Leaflet zoom controls dark mode */
 .dark-mode .leaflet-control-zoom {
   background: rgba(17, 24, 39, 0.95) !important;
   border: 1px solid rgba(75, 85, 99, 0.5) !important;

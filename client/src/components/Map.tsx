@@ -1,12 +1,11 @@
 import { useEffect, useImperativeHandle, forwardRef, useRef } from 'react'
 import L from 'leaflet'
-import type { Station, Vehicle, MapRef } from '../types'
+import type { Station, MapRef } from '../types'
 
 interface Props {
     darkMode: boolean
     mapType: 'street' | 'railway'
     onStationSelect?: (station: Station) => void
-    onVehicleSelect?: (vehicle: Vehicle) => void
 }
 
 // Create a custom red dot icon with white border for ICE stations

@@ -2,38 +2,18 @@
 export interface Station {
     name: string;
     stopId?: string;
-    stopIds?: string[];  // All stop IDs for combined stations (e.g., Berlin Hbf has multiple platforms)
+    stopIds?: string[];  // All stop IDs for combined stations
     latitude?: number;
     longitude?: number;
-}
-
-// Vehicle types
-export interface Vehicle {
-    tripId: string;
-    routeId?: string;
-    routeName?: string;
-    type?: string;
-    latitude?: number;
-    longitude?: number;
-    speed?: number;
-    heading?: number;
-    delay?: number;
-    currentStatus?: string;
 }
 
 // Departure types
 export interface Departure {
-    name?: string;
     line?: string;
     direction?: string;
-    type?: string;
     routeType?: string;
     plannedTime?: string;
-    actualTime?: string;
-    delay?: string | number;
     platform?: string;
-    routeId?: string;
-    tripId?: string;
 }
 
 // Service status types
@@ -61,23 +41,10 @@ export interface Status {
 export interface GtfsStats {
     stops: number;
     routes: number;
-    trips: number;
     departures: number;
 }
 
-// Progress types
-export interface DeparturesProgress {
-    loading: boolean;
-    progress: number;
-}
-
-// Route stop types
-export interface RouteStop {
-    name: string;
-    time: string;
-}
-
-// Map ref type for imperative handle
+// Map ref type
 export interface MapRef {
     setView: (center: [number, number], zoom: number) => void;
     addStationMarker: (station: Station) => void;
