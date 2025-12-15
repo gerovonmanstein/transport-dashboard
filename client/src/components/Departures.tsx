@@ -9,6 +9,7 @@ interface Props {
     hasMore?: boolean
     loadingMore?: boolean
     onLoadMore?: () => void
+    darkMode?: boolean
 }
 
 const formatTime = (time?: string): string => {
@@ -26,7 +27,18 @@ const TRAIN_COLORS: Record<string, { bg: string; text: string }> = {
     'EC': { bg: '#ec0016', text: '#ffffff' },
 }
 
-export default function Departures({ departures, selectedStation, loading, progress = 0, hasMore, loadingMore, onLoadMore }: Props) {
+export default function Departures({ departures, selectedStation, loading, progress = 0, hasMore, loadingMore, onLoadMore, darkMode = false }: Props) {
+    // Dark mode color scheme
+    const theme = {
+        bg: darkMode ? '#1f2937' : '#ffffff',
+        bgHover: darkMode ? '#374151' : '#f5f5f5',
+        text: darkMode ? '#f3f4f6' : '#282d37',
+        textSecondary: darkMode ? '#9ca3af' : '#646973',
+        textMuted: darkMode ? '#6b7280' : '#a0a4ab',
+        border: darkMode ? '#374151' : '#e5e5e5',
+        spinnerTrack: darkMode ? '#374151' : '#f0f0f0',
+        spinnerActive: '#ec0016',
+    }
     const containerRef = useRef<HTMLDivElement>(null)
     const observerRef = useRef<IntersectionObserver | null>(null)
 
@@ -50,19 +62,19 @@ export default function Departures({ departures, selectedStation, loading, progr
                 <div style={{ position: 'relative', width: '64px', height: '64px', margin: '0 auto 24px' }}>
                     <div style={{
                         position: 'absolute', inset: 0,
-                        border: '3px solid #f0f0f0', borderRadius: '50%'
+                        border: `3px solid ${theme.spinnerTrack}`, borderRadius: '50%'
                     }} />
                     <div style={{
                         position: 'absolute', inset: 0,
-                        border: '3px solid transparent', borderTopColor: '#ec0016',
+                        border: '3px solid transparent', borderTopColor: theme.spinnerActive,
                         borderRadius: '50%', animation: 'spin 0.8s linear infinite'
                     }} />
                 </div>
                 <style>{`@keyframes spin { to { transform: rotate(360deg) } }`}</style>
-                <div style={{ fontSize: '16px', fontWeight: 600, color: '#282d37', marginBottom: '8px' }}>
+                <div style={{ fontSize: '16px', fontWeight: 600, color: theme.text, marginBottom: '8px' }}>
                     Abfahrten werden geladen...
                 </div>
-                <div style={{ fontSize: '14px', color: '#646973' }}>
+                <div style={{ fontSize: '14px', color: theme.textSecondary }}>
                     {selectedStation?.name}
                 </div>
             </div>
@@ -73,7 +85,7 @@ export default function Departures({ departures, selectedStation, loading, progr
         return (
             <div style={{ textAlign: 'center', padding: '48px 24px' }}>
                 <div style={{ fontSize: '40px', marginBottom: '16px' }}>🚉</div>
-                <div style={{ fontSize: '16px', fontWeight: 500, color: '#646973' }}>
+                <div style={{ fontSize: '16px', fontWeight: 500, color: theme.textSecondary }}>
                     {selectedStation ? 'Keine Abfahrten gefunden' : 'Station auswählen'}
                 </div>
             </div>
@@ -84,7 +96,7 @@ export default function Departures({ departures, selectedStation, loading, progr
         <div ref={containerRef}>
             {departures.map((dep, index) => {
                 const routeType = dep.routeType || 'ICE'
-                const colors = TRAIN_COLORS[routeType] || TRAIN_COLORS['ICE']
+                const trainColors = TRAIN_COLORS[routeType] || TRAIN_COLORS['ICE']
 
                 return (
                     <div
@@ -92,13 +104,13 @@ export default function Departures({ departures, selectedStation, loading, progr
                         style={{
                             display: 'flex',
                             alignItems: 'stretch',
-                            borderBottom: '1px solid #e5e5e5',
-                            background: '#ffffff',
+                            borderBottom: `1px solid ${theme.border}`,
+                            background: theme.bg,
                             transition: 'background 0.15s ease',
                             cursor: 'pointer'
                         }}
-                        onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.background = '#f5f5f5' }}
-                        onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.background = '#ffffff' }}
+                        onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.background = theme.bgHover }}
+                        onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.background = theme.bg }}
                     >
                         {/* Time - Large and Bold */}
                         <div style={{
@@ -111,7 +123,7 @@ export default function Departures({ departures, selectedStation, loading, progr
                             <span style={{
                                 fontSize: '28px',
                                 fontWeight: 700,
-                                color: '#282d37',
+                                color: theme.text,
                                 fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
                                 letterSpacing: '-1px'
                             }}>
@@ -132,7 +144,7 @@ export default function Departures({ departures, selectedStation, loading, progr
                             <div style={{
                                 fontSize: '18px',
                                 fontWeight: 700,
-                                color: '#282d37',
+                                color: theme.text,
                                 marginBottom: '6px',
                                 whiteSpace: 'nowrap',
                                 overflow: 'hidden',
@@ -155,8 +167,8 @@ export default function Departures({ departures, selectedStation, loading, progr
                                     fontSize: '12px',
                                     fontWeight: 700,
                                     letterSpacing: '0.5px',
-                                    background: colors.bg,
-                                    color: colors.text,
+                                    background: trainColors.bg,
+                                    color: trainColors.text,
                                     border: routeType === 'ICE' ? '2px solid #ec0016' : 'none'
                                 }}>
                                     {routeType}
@@ -166,7 +178,7 @@ export default function Departures({ departures, selectedStation, loading, progr
                                 <span style={{
                                     fontSize: '14px',
                                     fontWeight: 500,
-                                    color: '#646973'
+                                    color: theme.textSecondary
                                 }}>
                                     {dep.line}
                                 </span>
@@ -184,17 +196,17 @@ export default function Departures({ departures, selectedStation, loading, progr
                         }}>
                             {dep.platform ? (
                                 <>
-                                    <span style={{ fontSize: '11px', color: '#646973', marginBottom: '2px' }}>Gleis</span>
+                                    <span style={{ fontSize: '11px', color: theme.textSecondary, marginBottom: '2px' }}>Gleis</span>
                                     <span style={{
                                         fontSize: '20px',
                                         fontWeight: 700,
-                                        color: '#282d37'
+                                        color: theme.text
                                     }}>
                                         {dep.platform.replace('Gl. ', '').replace('Gleis ', '')}
                                     </span>
                                 </>
                             ) : (
-                                <span style={{ fontSize: '12px', color: '#a0a4ab' }}>—</span>
+                                <span style={{ fontSize: '12px', color: theme.textMuted }}>—</span>
                             )}
                         </div>
                     </div>
@@ -213,12 +225,12 @@ export default function Departures({ departures, selectedStation, loading, progr
                         <>
                             <div style={{
                                 width: '16px', height: '16px',
-                                border: '2px solid #e5e5e5',
-                                borderTopColor: '#ec0016',
+                                border: `2px solid ${theme.border}`,
+                                borderTopColor: theme.spinnerActive,
                                 borderRadius: '50%',
                                 animation: 'spin 0.8s linear infinite'
                             }} />
-                            <span style={{ fontSize: '14px', color: '#646973' }}>Weitere laden...</span>
+                            <span style={{ fontSize: '14px', color: theme.textSecondary }}>Weitere laden...</span>
                         </>
                     )}
                 </div>

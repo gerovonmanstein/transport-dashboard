@@ -163,6 +163,7 @@ export default function App() {
                             hasMore={hasMoreDepartures}
                             loadingMore={loadingMore}
                             onLoadMore={() => hasMoreDepartures && !loadingMore && loadDepartures(selectedStation.name, selectedStation.stopId, departuresOffset, true)}
+                            darkMode={darkMode}
                         />
                     ) : (
                         <ServiceStatus darkMode={darkMode} status={status} />
