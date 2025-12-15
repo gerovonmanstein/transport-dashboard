@@ -72,7 +72,7 @@ export default function Departures({ departures, selectedStation, loading, progr
                 </div>
                 <style>{`@keyframes spin { to { transform: rotate(360deg) } }`}</style>
                 <div style={{ fontSize: '16px', fontWeight: 600, color: theme.text, marginBottom: '8px' }}>
-                    Abfahrten werden geladen...
+                    Loading departures...
                 </div>
                 <div style={{ fontSize: '14px', color: theme.textSecondary }}>
                     {selectedStation?.name}
@@ -82,12 +82,30 @@ export default function Departures({ departures, selectedStation, loading, progr
     }
 
     if (!departures.length) {
+        // Funny Deutsche Bahn excuse messages for no departures
+        const excuses = [
+            "🍂 Leaves on the tracks... in December.",
+            "🌡️ The rails are too hot. Or too cold. We're not sure.",
+            "🐿️ A squirrel looked at the overhead wire suspiciously.",
+            "👻 Conductor saw something spooky. Taking a break.",
+            "📱 The WiFi on the train wasn't loading TikTok.",
+            "🤔 Engineering thinks about it. Very hard.",
+            "🎭 The train is having an existential crisis.",
+            "☕ The driver's coffee was too hot. Safety first!",
+        ]
+        const randomExcuse = excuses[Math.floor(Math.random() * excuses.length)]
+
         return (
             <div style={{ textAlign: 'center', padding: '48px 24px' }}>
-                <div style={{ fontSize: '40px', marginBottom: '16px' }}>🚉</div>
-                <div style={{ fontSize: '16px', fontWeight: 500, color: theme.textSecondary }}>
-                    {selectedStation ? 'Keine Abfahrten gefunden' : 'Station auswählen'}
+                <div style={{ fontSize: '40px', marginBottom: '16px' }}>🚂💨</div>
+                <div style={{ fontSize: '16px', fontWeight: 600, color: theme.text, marginBottom: '8px' }}>
+                    {selectedStation ? 'No departures found' : 'Select a station'}
                 </div>
+                {selectedStation && (
+                    <div style={{ fontSize: '14px', color: theme.textSecondary, fontStyle: 'italic' }}>
+                        Official reason: {randomExcuse}
+                    </div>
+                )}
             </div>
         )
     }

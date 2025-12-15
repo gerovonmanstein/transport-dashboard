@@ -2,6 +2,7 @@
 export interface Station {
     name: string;
     stopId?: string;
+    stopIds?: string[];  // All stop IDs for combined stations (e.g., Berlin Hbf has multiple platforms)
     latitude?: number;
     longitude?: number;
 }

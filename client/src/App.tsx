@@ -53,7 +53,7 @@ export default function App() {
         }
     }, [status.allServicesReady, selectedStation, selectedVehicle, userManuallyToggled, overlayView])
 
-    const loadDepartures = useCallback(async (name: string, stopId?: string, offset = 0, append = false) => {
+    const loadDepartures = useCallback(async (name: string, stopId?: string, offset = 0, append = false, stopIds?: string[]) => {
         if (!append) {
             setDeparturesLoading(true)
             setDeparturesProgress(0)
@@ -65,7 +65,7 @@ export default function App() {
         }
 
         try {
-            const data = await fetchDepartures(name, stopId, 20, offset)
+            const data = await fetchDepartures(name, stopId, 20, offset, stopIds)
             if (append) {
                 setDepartures((prev: Departure[]) => [...prev, ...data])
                 setDeparturesOffset((prev: number) => prev + data.length)
@@ -89,7 +89,7 @@ export default function App() {
         setSelectedStation(s)
         setSelectedVehicle(null)
         setUserManuallyToggled(false)
-        loadDepartures(s.name, s.stopId)
+        loadDepartures(s.name, s.stopId, 0, false, s.stopIds)
         if (mapRef.current && s.latitude && s.longitude) {
             mapRef.current.setView([s.latitude, s.longitude], 15)
             mapRef.current.addStationMarker(s)
@@ -162,7 +162,7 @@ export default function App() {
                             progress={departuresProgress}
                             hasMore={hasMoreDepartures}
                             loadingMore={loadingMore}
-                            onLoadMore={() => hasMoreDepartures && !loadingMore && loadDepartures(selectedStation.name, selectedStation.stopId, departuresOffset, true)}
+                            onLoadMore={() => hasMoreDepartures && !loadingMore && loadDepartures(selectedStation.name, selectedStation.stopId, departuresOffset, true, selectedStation.stopIds)}
                             darkMode={darkMode}
                         />
                     ) : (

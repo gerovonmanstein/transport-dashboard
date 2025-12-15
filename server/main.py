@@ -11,6 +11,7 @@ import zipfile
 import csv
 import io
 import re
+from datetime import datetime, timezone, timedelta
 from typing import Optional
 from collections import defaultdict
 
@@ -292,48 +293,101 @@ async def status():
 
 @app.get("/api/autocomplete")
 async def autocomplete(q: str = Query("", max_length=50), limit: int = Query(10, le=30)):
-    """Search ICE stations."""
+    """Search ICE stations (grouped by name)."""
     if len(q) < 1:
         return []
     
     sq = sanitize(q)
+    # Get more results than limit to allow for grouping
     result = await sparql_query(f"""
         PREFIX t: <http://transport.example.org/ontology#>
         SELECT DISTINCT ?name ?id ?lat ?lon WHERE {{
             ?s a t:TransportStop ; t:hasName ?name ; t:hasStopId ?id .
             OPTIONAL {{ ?s t:hasLatitude ?lat ; t:hasLongitude ?lon }}
             FILTER(CONTAINS(LCASE(?name), LCASE("{sq}")))
-        }} LIMIT {limit}
+        }} LIMIT {limit * 5}
     """)
     
-    return [{"name": r["name"]["value"], "stopId": r["id"]["value"],
-             "latitude": float(r.get("lat", {}).get("value", 0)),
-             "longitude": float(r.get("lon", {}).get("value", 0))} for r in result]
+    # Group stations by name - combine multiple stop IDs into one station
+    stations_by_name = {}
+    for r in result:
+        name = r["name"]["value"]
+        lat = float(r.get("lat", {}).get("value", 0))
+        lon = float(r.get("lon", {}).get("value", 0))
+        stop_id = r["id"]["value"]
+        
+        if name not in stations_by_name:
+            stations_by_name[name] = {
+                "name": name,
+                "stopIds": [stop_id],
+                "latitude": lat,
+                "longitude": lon
+            }
+        else:
+            # Add stop_id to existing station
+            stations_by_name[name]["stopIds"].append(stop_id)
+    
+    # Return as list with primary stopId for compatibility
+    stations = []
+    for s in list(stations_by_name.values())[:limit]:
+        stations.append({
+            "name": s["name"],
+            "stopId": s["stopIds"][0],  # Primary stop ID
+            "stopIds": s["stopIds"],     # All stop IDs for this station
+            "latitude": s["latitude"],
+            "longitude": s["longitude"]
+        })
+    return stations
 
 
 @app.get("/api/stations")
 async def get_all_stations():
-    """Get all ICE stations for map display."""
+    """Get all ICE stations for map display (grouped by name)."""
     result = await sparql_query("""
         PREFIX t: <http://transport.example.org/ontology#>
         SELECT DISTINCT ?name ?id ?lat ?lon WHERE {
             ?s a t:TransportStop ; t:hasName ?name ; t:hasStopId ?id .
             OPTIONAL { ?s t:hasLatitude ?lat ; t:hasLongitude ?lon }
-        } LIMIT 1000
+        } LIMIT 2000
     """)
     
-    # Filter out stations without valid coordinates
-    stations = []
+    # Group stations by name - combine multiple stop IDs into one station
+    stations_by_name = {}
     for r in result:
+        name = r["name"]["value"]
         lat = float(r.get("lat", {}).get("value", 0))
         lon = float(r.get("lon", {}).get("value", 0))
-        if lat != 0 and lon != 0:
-            stations.append({
-                "name": r["name"]["value"],
-                "stopId": r["id"]["value"],
+        stop_id = r["id"]["value"]
+        
+        if lat == 0 and lon == 0:
+            continue
+            
+        if name not in stations_by_name:
+            stations_by_name[name] = {
+                "name": name,
+                "stopIds": [stop_id],
                 "latitude": lat,
                 "longitude": lon
-            })
+            }
+        else:
+            # Add stop_id to existing station
+            stations_by_name[name]["stopIds"].append(stop_id)
+            # Average the coordinates (in case they differ slightly)
+            existing = stations_by_name[name]
+            count = len(existing["stopIds"])
+            existing["latitude"] = ((existing["latitude"] * (count - 1)) + lat) / count
+            existing["longitude"] = ((existing["longitude"] * (count - 1)) + lon) / count
+    
+    # Return as list with primary stopId for compatibility
+    stations = []
+    for s in stations_by_name.values():
+        stations.append({
+            "name": s["name"],
+            "stopId": s["stopIds"][0],  # Primary stop ID
+            "stopIds": s["stopIds"],     # All stop IDs for this station
+            "latitude": s["latitude"],
+            "longitude": s["longitude"]
+        })
     return stations
 
 
@@ -341,13 +395,35 @@ async def get_all_stations():
 async def departures(
     station: str = Query(..., min_length=1),
     stopId: Optional[str] = None,
+    stopIds: Optional[str] = None,  # Comma-separated list of stop IDs
     limit: int = Query(20, le=100),
     offset: int = Query(0, ge=0)
 ):
-    """Get ICE departures for a station (deduplicated)."""
+    """Get ICE departures for a station (deduplicated, future only)."""
     sq = sanitize(station)
     
-    filter_clause = f'FILTER(?id = "{stopId}")' if stopId else f'FILTER(CONTAINS(LCASE(?stopName), LCASE("{sq}")))'
+    # Get current time in Europe/Berlin timezone (UTC+1, or UTC+2 in summer)
+    # GTFS times are in local time (Germany), so we need to compare with local time
+    now_utc = datetime.now(timezone.utc)
+    # Germany is UTC+1 (winter) or UTC+2 (summer) - approximate with +1 for now
+    germany_offset = timedelta(hours=1)
+    now_local = now_utc + germany_offset
+    current_time_str = now_local.strftime("%H:%M:%S")
+    
+    # Build filter clause - support multiple stop IDs
+    if stopIds:
+        # Multiple stop IDs passed as comma-separated string
+        id_list = [sanitize(sid.strip()) for sid in stopIds.split(",")]
+        id_values = ", ".join([f'"{sid}"' for sid in id_list])
+        filter_clause = f'FILTER(?id IN ({id_values}))'
+    elif stopId:
+        filter_clause = f'FILTER(?id = "{stopId}")'
+    else:
+        filter_clause = f'FILTER(CONTAINS(LCASE(?stopName), LCASE("{sq}")))'
+    
+    # Add time filter to only get departures after current time
+    # GTFS times can be > 24:00:00 for overnight services, so we handle that
+    time_filter = f'FILTER(?time >= "{current_time_str}")'
     
     # Request more than needed to account for duplicates we'll filter out
     result = await sparql_query(f"""
@@ -362,6 +438,7 @@ async def departures(
             OPTIONAL {{ ?d t:hasPlatform ?platform }}
             OPTIONAL {{ ?d t:hasRouteType ?routeType }}
             {filter_clause}
+            {time_filter}
         }} ORDER BY ?time LIMIT {limit * 3} OFFSET {offset}
     """)
     

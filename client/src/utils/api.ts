@@ -11,10 +11,14 @@ export const fetchDepartures = async (
     stationName: string,
     stopId?: string,
     limit: number = 10,
-    offset: number = 0
+    offset: number = 0,
+    stopIds?: string[]  // All stop IDs for combined stations
 ): Promise<Departure[]> => {
     let url = `${API_BASE_URL}/departures?station=${encodeURIComponent(stationName)}&limit=${limit}&offset=${offset}`;
-    if (stopId) {
+    if (stopIds && stopIds.length > 0) {
+        // Pass all stop IDs as comma-separated for combined stations
+        url += `&stopIds=${encodeURIComponent(stopIds.join(','))}`;
+    } else if (stopId) {
         url += `&stopId=${encodeURIComponent(stopId)}`;
     }
     const res = await fetch(url);
