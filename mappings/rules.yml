@@ -1,0 +1,55 @@
+prefixes:
+  transport: http://transport.example.org/ontology#
+  rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+  xsd: http://www.w3.org/2001/XMLSchema#
+
+mappings:
+  departures:
+    sources:
+      - ['data.json~jsonpath', '$.departures[*]']
+    s: http://transport.example.org/ontology#/departure/$(stopId)_$(plannedTime)_$(line)
+    po:
+      - [a, transport:TransportDeparture]
+      - [transport:hasName, $(name)]
+      - [transport:hasType, $(type)]
+      - [transport:hasStopId, $(stopId)]
+      - [transport:hasStopName, $(stopName)]
+      - [transport:hasDirection, $(direction)]
+      - [transport:hasPlannedTime, $(plannedTime), xsd:dateTime]
+      - [transport:hasActualTime, $(actualTime), xsd:dateTime]
+      - [transport:hasDelay, $(delay), xsd:integer]
+      - [transport:hasPlatform, $(platform)]
+      - [transport:hasLine, $(line)]
+      - [transport:hasLatitude, $(latitude), xsd:double]
+      - [transport:hasLongitude, $(longitude), xsd:double]
+
+  stops:
+    sources:
+      - ['data.json~jsonpath', '$.departures[*]'] # Extract stop info from departures for now (same as Java logic)
+    s: http://transport.example.org/ontology#/stop/$(stopId)
+    po:
+      - [a, transport:TransportStop]
+      - [transport:hasStopId, $(stopId)]
+      - [transport:hasName, $(stopName)]
+      - [transport:hasLatitude, $(latitude), xsd:double]
+      - [transport:hasLongitude, $(longitude), xsd:double]
+    condition:
+      function: equal
+      parameters:
+        - [str1, $(stopId)]
+        - [str2, ""]
+      negate: true # Only create stop if stopId is not empty
+
+  lines:
+    sources:
+      - ['data.json~jsonpath', '$.departures[*]']
+    s: http://transport.example.org/ontology#/line/$(line)
+    po:
+      - [a, transport:TransportLine]
+      - [transport:hasName, $(line)]
+    condition:
+      function: equal
+      parameters:
+        - [str1, $(line)]
+        - [str2, ""]
+      negate: true
