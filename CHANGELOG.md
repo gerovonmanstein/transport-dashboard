@@ -1,167 +1,93 @@
 # Changelog
 
-## Project: Public Transport Knowledge Graph Dashboard
+## Transport Knowledge Graph Dashboard
 
-### Summary
-A complete data engineering pipeline that converts public transport data (GTFS static and real-time) into RDF triples and provides an interactive web dashboard for visualization.
+A complete data engineering pipeline that converts public transport data (GTFS) into RDF triples and provides an interactive web dashboard for visualization.
 
----
+## Version 2.0 (December 2025) Architecture Modernization
 
-## Development Timeline
+### Major Changes
 
-### Phase 1: Core Infrastructure (Initial Setup)
-- **Project Structure**: Created Maven modules (server, kg-pipeline)
-- **Spring Boot Server**: Basic REST API with health endpoint
-- **Client Dashboard**: React application with Leaflet map visualization
-- **Ontology**: Defined RDF ontology for transport data (`ontology.ttl`)
-- **Fuseki Setup**: Configured Apache Jena Fuseki as SPARQL endpoint
+**Backend Migration**
+Replaced Java Spring Boot with Python FastAPI for a leaner, more maintainable backend.
 
-### Phase 2: Knowledge Graph Pipeline Implementation
-- **ApiConnector**: HTTP client for fetching transport API data
-  - Support for Deutsche Bahn API
-  - Support for Flixbus API
-  - GTFS.de API integration (realtime and static feeds)
-- **DataProcessor**: JSON parsing and data transformation
-  - Multiple API response format handling
-  - Data filtering capabilities
-  - GTFS data processing methods
-- **RdfMapper**: Converts processed data to RDF triples
-  - Uses custom transport ontology
-  - Creates related resources (stops, lines, trips)
-  - Generates unique IDs for entities
-- **SparqlInterface**: SPARQL query and update interface
-  - Connection to Fuseki endpoint
-  - Batch storage for large models
-  - Multiple query methods for different use cases
-  - Fixed `modelToString()` bug (proper Turtle serialization)
+**Database Migration**
+Switched from Apache Jena Fuseki to Oxigraph for improved performance and simpler deployment.
 
-### Phase 3: Server-Pipeline Integration
-- **TransportService**: Service layer orchestrating pipeline components
-  - `fetchAndStoreGtfsData()`: Fetches and stores API data
-  - `queryTransportData()`: Queries knowledge graph with filters
-  - `loadGtfsStaticData()`: Loads GTFS static CSV files
-  - `loadGtfsRealtimeData()`: Downloads and processes GTFS-RT feeds
-  - Scheduled tasks for automatic updates
-- **Controller Updates**: Full REST API integration
-  - `/api/filters`: Receive filter criteria
-  - `/api/data`: Query and return filtered data
-  - `/api/load-gtfs`: Load GTFS static data from files
-  - `/api/realtime/update`: Trigger real-time data update
-  - `/api/realtime/vehicles`: Get real-time vehicle positions
-  - `/api/realtime/data`: Get all real-time data
-  - `/api/departures`: Get departures for a station
-  - `/api/autocomplete`: Station name autocomplete
-- **Dependency Integration**: Added kg-pipeline as dependency to server module
+**Real-Time Updates**
+Implemented WebSocket for status and statistics updates, eliminating HTTP polling overhead.
 
-### Phase 4: GTFS Static Data Loading
-- **GtfsLoader**: Complete GTFS static data loader
-  - Parses CSV files (stops.txt, routes.txt, trips.txt, stop_times.txt, etc.)
-  - Converts to RDF triples using transport ontology
-  - Handles large datasets (3.59M+ statements)
-  - Incremental loading support
-- **Data Statistics**: 
-  - 433,464+ stops loaded
-  - 24,858+ routes loaded
-  - 1,536,088+ trips loaded
-  - 31,064+ stop times loaded
-- **Query Enhancements**: Multiple SPARQL query methods
-  - `queryGtfsDataByStation()`: Comprehensive station queries
-  - `queryStopsByStation()`: Stop information queries
-  - `queryDeparturesForStation()`: Departure board queries
-  - `queryStationSuggestions()`: Autocomplete support
+**Docker Simplification**
+Reduced from four containers to three by integrating the data loader into the server.
 
-### Phase 5: GTFS Realtime Integration
-- **GtfsRealtimeDownloader**: Downloads GTFS-RT protobuf feeds
-  - Support for free feed: `https://realtime.gtfs.de/realtime-free.pb`
-  - Automatic feed download
-- **GtfsRealtimeParser**: Parses GTFS-RT protobuf data
-  - Vehicle positions extraction
-  - Trip updates (delays, cancellations)
-  - Service alerts parsing
-- **GtfsRealtimeLoader**: Complete real-time data loader
-  - Downloads and parses protobuf feeds
-  - Converts to RDF format
-  - Stores in knowledge graph
-- **Scheduled Updates**: Automatic real-time data updates every 10 seconds
-- **Real-time Features**:
-  - Live vehicle positions on map
-  - Real-time departures with delays
-  - Trip update information
-  - Service alerts
+### Features Added
 
-### Phase 6: Client Dashboard Enhancements
-- **Autocomplete**: Station name search with suggestions
-  - Fuzzy matching for station name variations
-  - Keyboard navigation (arrow keys, Enter, Escape)
-  - Debounced API calls
-- **Real-time Updates**: 
-  - Live vehicle markers on map (updates every 10 seconds)
-  - Vehicle direction indicators
-  - Smooth animation for vehicle movement
-  - Color-coded transport types
-- **Departures Panel**: 
-  - Real-time delay information
-  - Color-coded delays (red/green)
-  - Cancellation status
-  - Platform information
-- **Map Features**:
-  - Interactive markers
-  - Station selection
-  - Auto-zoom to results
-  - Vehicle position tracking
+**WebSocket Status Updates**
+* Single persistent connection replaces repeated HTTP polling
+* Combined status and GTFS statistics in one message
+* Automatic reconnection on disconnect
 
-### Phase 7: Bug Fixes and Improvements
-- **Fixed SparqlInterface.modelToString()**: Proper RDF serialization
-- **Fixed coordinate extraction**: Better RDF literal parsing
-- **Improved error handling**: Comprehensive try-catch blocks
-- **Batch storage**: Efficient storage of large models
-- **Query fallbacks**: Multiple query strategies for better results
-- **Station name normalization**: Handles variations (HBF, Hbf, Hauptbahnhof)
-- **Data folder organization**: Moved large files to `data/` directory
-- **Log management**: Centralized logging in `data/logs/`
+**Map Tile Improvements**
+* Fixed OpenRailwayMap in light mode (missing base layer)
+* Improved dark mode contrast for street view
+* Proper layer stacking for railway overlay
 
-### Phase 8: Documentation and Cleanup
-- **Consolidated documentation**: Reduced from 25+ markdown files to essential docs (README, CHANGELOG, progress.md)
-- **Updated start scripts**: Path updates for data folder
-- **Created CHANGELOG**: Complete development history
-- **Created progress.md**: Simple explanation of technologies and implementation
-- **Gitignore**: Added for data folder
+**Departure Display Enhancements**
+* Date separators between days (e.g., "Monday 16.12.2025")
+* Relative date labels (Today, Tomorrow)
+* Unified dark mode color scheme
+* Infinite scroll loading
 
----
+**Station Consolidation**
+* Large stations with multiple platforms merged into single entries
+* Departures aggregated across all platform stop IDs
+* Improved search relevance
 
-## Technical Details
+**Unicode Normalization**
+* Fixed station name matching for names with umlauts
+* Consistent handling of Ü/ü, Ö/ö, Ä/ä characters
 
-### Technologies Used
-- **Backend**: Java 17, Spring Boot 3.2.0, Apache Jena 4.9.0
-- **Frontend**: React 18, Vite, Leaflet.js
-- **Data Formats**: GTFS (CSV), GTFS-RT (Protocol Buffers), RDF/Turtle
-- **SPARQL Endpoint**: Apache Jena Fuseki 4.10.0
-- **Build Tools**: Apache Maven 3.6+, npm/Vite
+### Technical Stack
 
-### Key Features
-1. **GTFS Static Data**: Complete German transport network (433K+ stops)
-2. **GTFS Realtime**: Live vehicle positions and trip updates
-3. **Interactive Map**: Real-time visualization with Leaflet
-4. **Autocomplete Search**: Fast station name lookup
-5. **RESTful API**: Complete API for data access
-6. **Knowledge Graph**: RDF-based data storage and querying
+| Layer | Technology |
+|-------|------------|
+| Frontend | React 18, TypeScript, Vite, Leaflet.js |
+| Backend | FastAPI, Python 3.9, uvicorn |
+| Database | Oxigraph (RDF triple store) |
+| Deployment | Docker Compose, nginx |
 
-### Data Sources
-- **GTFS Static**: GTFS.de free feeds
-- **GTFS Realtime**: `https://realtime.gtfs.de/realtime-free.pb`
-- **Coverage**: All of Germany
+## Version 1.0 (Original Implementation)
 
----
+### Phase 1: Core Infrastructure
+* Maven project structure (server, kg-pipeline modules)
+* Spring Boot REST API
+* React client with Leaflet map
+* Custom RDF ontology for transport data
+* Apache Jena Fuseki SPARQL endpoint
 
-## Current Status: ✅ Fully Operational
+### Phase 2: Knowledge Graph Pipeline
+* ApiConnector for Deutsche Bahn and GTFS.de APIs
+* DataProcessor for JSON parsing
+* RdfMapper for RDF triple generation
+* SparqlInterface for graph database operations
 
-All systems tested and working:
-- ✅ Fuseki SPARQL endpoint
-- ✅ Spring Boot server
-- ✅ Client dashboard
-- ✅ GTFS static data loading
-- ✅ GTFS realtime integration
-- ✅ Real-time vehicle tracking
-- ✅ Station search and autocomplete
-- ✅ Departure information with delays
+### Phase 3: GTFS Data Loading
+* Complete GTFS static loader (stops, routes, trips, stop_times)
+* Support for 433K+ stops, 24K+ routes, 1.5M+ trips
+* Batch storage for large datasets
 
+### Phase 4: GTFS Realtime Integration
+* Protobuf feed parsing
+* Vehicle positions and trip updates
+* Service alerts
+* Scheduled 10-second updates
+
+### Phase 5: Client Features
+* Station autocomplete with fuzzy matching
+* Real-time vehicle markers on map
+* Departure boards with delay information
+* Color-coded transport types
+
+## Data Sources
+
+* GTFS Static: https://gtfs.de (free German rail feed)

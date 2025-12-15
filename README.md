@@ -1,42 +1,106 @@
-# Transport Application (ICE Network & Deutschland-Ticket)
+# Transport Knowledge Graph Dashboard
 
-A dockerized transport tracking application providing real-time ICE tracking and live departure boards for stations across Germany.
+A containerized application for exploring ICE/IC/EC train departures across Germany, powered by a semantic knowledge graph.
 
-## 🚀 Quick Start
+## Quick Start
 
-Get the application running in 60 seconds.
+Prerequisites: Docker Desktop must be running.
 
-### Prerequisites
-*   [Docker Desktop](https://www.docker.com/products/docker-desktop/) (must be running)
+1. Clone and start:
+```bash
+git clone <repository-url>
+cd BPC
+docker compose up --build
+```
 
-### Run the App
-1.  **Clone the repository**:
-    ```bash
-    git clone <repository-url>
-    cd project
-    ```
+2. Open http://localhost:3000 in your browser.
 
-2.  **Start the services**:
-    ```bash
-    docker-compose up --build
-    ```
-    *First run will take a few minutes to download the latest GTFS data for Germany.*
+First startup takes approximately 30 seconds while GTFS data loads.
 
-3.  **Access the Dashboard**:
-    Open [http://localhost:3000](http://localhost:3000) in your browser.
+## Architecture
 
-## 🏗️ Architecture
-The system consists of four main containers:
+The application consists of three Docker containers:
 
-*   **`client`**: React Frontend (Vite + Nginx) - The user interface.
-*   **`server`**: Java Spring Boot - API that queries the Knowledge Graph.
-*   **`oxigraph`**: Graph Database - Stores transport data as RDF triples.
-*   **`data-loader`**: Setup Script - Automatically downloads GTFS data on first start.
+| Container | Technology | Port | Purpose |
+|-----------|------------|------|---------|
+| client | React + Vite + Nginx | 3000 | User interface with map and departure boards |
+| server | FastAPI (Python) | 8080 | REST API and WebSocket for real-time updates |
+| oxigraph | Oxigraph | 3030 | RDF triple store for semantic queries |
 
-## 🛠️ Troublehsooting
-*   **Blank Map?**: Give the server a moment to finish indexing the station data (watch the logs: `docker-compose logs -f server`).
-*   **Data not updating?**: The application pulls real-time updates every 30 seconds.
+### Data Flow
+
+1. On startup, the server downloads GTFS data from gtfs.de
+2. Data is transformed into RDF triples and stored in Oxigraph
+3. Client connects via WebSocket for real-time status updates
+4. User searches for stations and views departure information
+
+## Features
+
+### Map View
+Displays all ICE/IC/EC stations across Germany. Click on a station marker or use the search to select a station.
+
+### Departure Board
+Shows upcoming departures with:
+* Train line and destination
+* Scheduled departure time
+* Platform information
+* Date separators for multi-day views
+
+### Dark Mode
+Toggle between light and dark themes. The map tiles adapt accordingly.
+
+### Map Layers
+Switch between standard OpenStreetMap view and OpenRailwayMap overlay showing rail infrastructure.
+
+### Real-Time Updates
+Status and statistics are pushed via WebSocket rather than HTTP polling, reducing server load.
+
+## API Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| /api/status | GET | Service health and data statistics |
+| /api/autocomplete | GET | Station name search |
+| /api/departures | GET | Departures for a station |
+| /api/stations | GET | All stations for map display |
+| /api/gtfs-stats | GET | GTFS data statistics |
+| /ws/status | WebSocket | Real-time status and stats updates |
+
+## Development
+
+### Running Locally
+
+```bash
+docker compose up --build
+```
+
+To view logs:
+```bash
+docker compose logs -f server
+```
+
+### Project Structure
+
+```
+BPC/
+  client/           React frontend
+    src/
+      components/   UI components
+      hooks/        Custom React hooks (WebSocket)
+      utils/        API utilities
+  server/           FastAPI backend
+    main.py         All server logic
+  docker-compose.yml
+```
 
 ## Data Sources
-*   GTFS Static: [GTFS.de](https://gtfs.de/)
-*   GTFS Realtime: [GTFS.de Realtime](https://gtfs.de/)
+
+* GTFS Static: https://gtfs.de (free German rail data)
+
+## Troubleshooting
+
+**No stations on map**: Wait for data loading to complete. Check server logs for progress.
+
+**WebSocket not connecting**: Clear browser cache (Ctrl+Shift+R) and reload.
+
+**Departures not showing**: Ensure the station has ICE/IC/EC service. Regional trains are not included.

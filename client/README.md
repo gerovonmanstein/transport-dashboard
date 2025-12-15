@@ -1,73 +1,83 @@
-# React + TypeScript + Vite
+# Transport Dashboard Client
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React frontend for the Transport Knowledge Graph Dashboard.
 
-Currently, two official plugins are available:
+## Technology Stack
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+| Technology | Purpose |
+|------------|---------|
+| React 18 | UI framework |
+| TypeScript | Type safety |
+| Vite | Build tool and dev server |
+| Leaflet.js | Map rendering |
+| nginx | Production static file serving |
 
-## React Compiler
+## Project Structure
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```
+src/
+  components/
+    Map.tsx           Interactive map with station markers
+    Departures.tsx    Departure board with date separators
+    ServiceStatus.tsx System status display
+    Filters.tsx       Station search panel
+    Autocomplete.tsx  Station name search input
+    TopBar.tsx        Header with station name
+    DarkModeToggle.tsx  Theme toggle button
+    MapTypeToggle.tsx   Street/railway layer toggle
+  hooks/
+    useStatusWebSocket.ts  WebSocket connection for status updates
+  utils/
+    api.ts            HTTP API client functions
+  types/
+    index.ts          TypeScript interfaces
+  App.tsx             Main application component
+  main.tsx            Application entry point
+  index.css           Global styles
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## Development
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+Install dependencies:
+```bash
+npm install
 ```
+
+Start development server:
+```bash
+npm run dev
+```
+
+Build for production:
+```bash
+npm run build
+```
+
+## Docker
+
+The Dockerfile uses a two-stage build:
+1. Node.js builds the production bundle
+2. nginx serves the static files
+
+nginx also proxies:
+* `/api/*` requests to the backend server
+* `/ws/*` WebSocket connections to the backend
+
+## Features
+
+**Real-Time Status**
+Uses WebSocket instead of HTTP polling for status updates. The `useStatusWebSocket` hook manages the connection with automatic reconnection.
+
+**Map Layers**
+Supports two tile providers:
+* OpenStreetMap (street view with dark mode support)
+* OpenRailwayMap (railway infrastructure overlay)
+
+**Dark Mode**
+Full dark mode support with coordinated theming across map tiles, panels, and departure lists.
+
+**Departure Display**
+* Infinite scroll loading
+* Date separators for multi-day schedules
+* Train type color coding (ICE white/red, IC red/white)
+* Platform information
