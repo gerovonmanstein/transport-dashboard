@@ -7,6 +7,36 @@ interface Props {
     status: Status
 }
 
+// SVG Logo components
+const FastAPILogo = () => (
+    <svg viewBox="0 0 154 154" width="22" height="22">
+        <circle cx="77" cy="77" r="77" fill="#009688" />
+        <path d="M81.4 40.7L53.3 113.5h19.1l7.7-20.9h26.3l-11.3-17.4h-9.6l9.6-26.3L81.4 40.7z" fill="white" />
+        <path d="M100.8 120.5l-11.3-17.4h-9.6l9.6-26.3 11.3 43.7z" fill="white" fillOpacity="0.6" />
+    </svg>
+)
+
+const OxigraphLogo = () => (
+    <svg viewBox="0 0 100 100" width="22" height="22">
+        <circle cx="50" cy="50" r="45" fill="#2d3748" stroke="#4a5568" strokeWidth="3" />
+        <circle cx="50" cy="30" r="8" fill="#48bb78" />
+        <circle cx="30" cy="60" r="8" fill="#4299e1" />
+        <circle cx="70" cy="60" r="8" fill="#ed8936" />
+        <line x1="50" y1="38" x2="35" y2="54" stroke="#a0aec0" strokeWidth="2" />
+        <line x1="50" y1="38" x2="65" y2="54" stroke="#a0aec0" strokeWidth="2" />
+        <line x1="38" y1="60" x2="62" y2="60" stroke="#a0aec0" strokeWidth="2" />
+    </svg>
+)
+
+const ReactLogo = () => (
+    <svg viewBox="0 0 100 100" width="22" height="22">
+        <circle cx="50" cy="50" r="8" fill="#61dafb" />
+        <ellipse cx="50" cy="50" rx="40" ry="15" fill="none" stroke="#61dafb" strokeWidth="2" />
+        <ellipse cx="50" cy="50" rx="40" ry="15" fill="none" stroke="#61dafb" strokeWidth="2" transform="rotate(60 50 50)" />
+        <ellipse cx="50" cy="50" rx="40" ry="15" fill="none" stroke="#61dafb" strokeWidth="2" transform="rotate(120 50 50)" />
+    </svg>
+)
+
 export default function ServiceStatus({ darkMode, status }: Props) {
     const { data: gtfsStats } = useQuery({
         queryKey: ['gtfsStats'],
@@ -15,120 +45,227 @@ export default function ServiceStatus({ darkMode, status }: Props) {
         enabled: status?.oxigraph?.ready === true,
     })
 
-    if (!status) return <div className="status-loading">Loading status...</div>
+    const theme = {
+        bg: darkMode ? '#1e293b' : '#f8fafc',
+        card: darkMode ? '#334155' : '#ffffff',
+        cardBorder: darkMode ? '#475569' : '#e2e8f0',
+        text: darkMode ? '#f1f5f9' : '#1e293b',
+        textMuted: darkMode ? '#94a3b8' : '#64748b',
+        success: '#22c55e',
+        warning: '#f59e0b',
+        error: '#ef4444',
+        accent: '#ec0016',
+    }
 
-    const { springBootServer, oxigraph, stationIndex, allServicesReady } = status
+    if (!status) {
+        return (
+            <div style={{ textAlign: 'center', padding: '40px 20px', color: theme.textMuted }}>
+                Connecting to services...
+            </div>
+        )
+    }
 
-    const StatusBadge = ({ ready, children }: { ready: boolean; children: React.ReactNode }) => (
-        <span className={`status-badge ${ready ? 'status-ready' : 'status-error'}`}>
-            {ready ? '✓' : '✗'} {children}
-        </span>
+    const { apiServer, oxigraph, stationIndex, allServicesReady } = status
+
+    // Compact service card
+    const ServiceCard = ({
+        name, logo, ready, detail
+    }: {
+        name: string; logo: React.ReactNode; ready: boolean; detail?: string
+    }) => (
+        <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            padding: '12px 14px',
+            background: theme.card,
+            border: `1px solid ${theme.cardBorder}`,
+            borderRadius: '10px',
+        }}>
+            <div style={{
+                width: '36px',
+                height: '36px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: darkMode ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)',
+                borderRadius: '8px',
+            }}>
+                {logo}
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{
+                    fontSize: '14px',
+                    fontWeight: 600,
+                    color: theme.text,
+                    marginBottom: '2px'
+                }}>
+                    {name}
+                </div>
+                <div style={{ fontSize: '12px', color: theme.textMuted }}>
+                    {detail}
+                </div>
+            </div>
+            <div style={{
+                width: '8px',
+                height: '8px',
+                borderRadius: '50%',
+                background: ready ? theme.success : theme.error,
+                boxShadow: ready ? `0 0 8px ${theme.success}` : `0 0 8px ${theme.error}`,
+            }} />
+        </div>
     )
 
-    const StatItem = ({ label, value, icon }: { label: string; value: string; icon: string }) => (
-        <div className="stat-item">
-            <div className="stat-icon">{icon}</div>
-            <div className="stat-content">
-                <div className="stat-label">{label}</div>
-                <div className="stat-value">{value}</div>
+    // Stat card - clean without icons
+    const StatCard = ({ value, label }: { value: string | number; label: string }) => (
+        <div style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            padding: '14px 8px',
+            background: theme.card,
+            border: `1px solid ${theme.cardBorder}`,
+            borderRadius: '10px',
+            flex: 1,
+            minWidth: '70px',
+        }}>
+            <div style={{ fontSize: '20px', fontWeight: 700, color: theme.text }}>
+                {typeof value === 'number' ? value.toLocaleString() : value}
+            </div>
+            <div style={{ fontSize: '11px', color: theme.textMuted, textTransform: 'uppercase', letterSpacing: '0.5px', marginTop: '4px' }}>
+                {label}
             </div>
         </div>
     )
 
     return (
-        <div data-dark={darkMode}>
-            <div className="status-header">
-                <div className={`status-indicator ${allServicesReady ? 'ready' : 'error'}`}>
-                    <span className="status-dot"></span>
-                    {allServicesReady ? 'All Ready' : (
-                        springBootServer?.ready === false ? 'Server Down' :
-                            oxigraph?.ready === false ? 'Database Down' :
-                                stationIndex?.ready === false ? 'No Data Loaded' :
-                                    'Services Unavailable'
-                    )}
-                </div>
-            </div>
-
-            {!allServicesReady && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {/* Overall Status */}
+            <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '10px',
+                padding: '14px',
+                background: allServicesReady
+                    ? `linear-gradient(135deg, ${theme.success}15, ${theme.success}05)`
+                    : `linear-gradient(135deg, ${theme.warning}15, ${theme.warning}05)`,
+                border: `1px solid ${allServicesReady ? theme.success : theme.warning}40`,
+                borderRadius: '12px',
+            }}>
                 <div style={{
-                    padding: '12px',
-                    background: darkMode ? 'rgba(239, 68, 68, 0.1)' : '#fee2e2',
-                    border: `1px solid ${darkMode ? 'rgba(239, 68, 68, 0.3)' : '#fecaca'}`,
-                    borderRadius: '6px',
-                    marginBottom: '16px',
-                    fontSize: '13px',
-                    color: darkMode ? '#f87171' : '#991b1b'
+                    width: '12px',
+                    height: '12px',
+                    borderRadius: '50%',
+                    background: allServicesReady ? theme.success : theme.warning,
+                    animation: !allServicesReady ? 'pulse 1.5s infinite' : undefined,
+                }} />
+                <span style={{
+                    fontSize: '15px',
+                    fontWeight: 600,
+                    color: allServicesReady ? theme.success : theme.warning
                 }}>
-                    <strong>⚠ Filters are disabled</strong> until all services are ready. Check the status below.
-                </div>
-            )}
-
-            <div className="status-section">
-                <div className="status-section-title">Core Services</div>
-                <div className="status-grid">
-                    <div className="status-item">
-                        <div className="status-item-header">
-                            <span className="status-item-name">Spring Boot Server</span>
-                            <StatusBadge ready={springBootServer?.ready ?? false}>
-                                {springBootServer?.ready ? 'Running' : 'Down'}
-                            </StatusBadge>
-                        </div>
-                        {springBootServer?.port && <div className="status-item-detail">Port: {springBootServer.port}</div>}
-                    </div>
-
-                    <div className="status-item">
-                        <div className="status-item-header">
-                            <span className="status-item-name">Oxigraph (SPARQL)</span>
-                            <StatusBadge ready={oxigraph?.ready ?? false}>
-                                {oxigraph?.ready ? 'Running' : 'Down'}
-                            </StatusBadge>
-                        </div>
-                        {oxigraph?.port && <div className="status-item-detail">Port: {oxigraph.port}</div>}
-                        {oxigraph?.error && <div className="status-item-error">{oxigraph.error}</div>}
-                    </div>
-
-                    <div className="status-item">
-                        <div className="status-item-header">
-                            <span className="status-item-name">Station Index</span>
-                            <StatusBadge ready={stationIndex?.ready ?? false}>
-                                {stationIndex?.ready ? 'Loaded' : 'Not Loaded'}
-                            </StatusBadge>
-                        </div>
-                        {stationIndex?.stationCount !== undefined && (
-                            <div className="status-item-detail">{stationIndex.stationCount.toLocaleString()} stations indexed</div>
-                        )}
-                    </div>
-                </div>
+                    {allServicesReady ? 'All Systems Operational' : 'Services Initializing...'}
+                </span>
+                <style>{`@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }`}</style>
             </div>
 
-            {gtfsStats && (
-                <div className="status-section">
-                    <div className="status-section-title">GTFS Data Statistics</div>
-                    <div className="stats-grid">
-                        <StatItem label="Stops" value={gtfsStats.stops?.toLocaleString() || '0'} icon="📍" />
-                        <StatItem label="Routes" value={gtfsStats.routes?.toLocaleString() || '0'} icon="🛤️" />
-                        <StatItem label="Trips" value={gtfsStats.trips?.toLocaleString() || '0'} icon="🚂" />
-                        <StatItem label="Departures" value={gtfsStats.departures?.toLocaleString() || '0'} icon="🚉" />
-                    </div>
-                    {gtfsStats.stops > 0 && (
-                        <div className="gtfs-status-success">
-                            ✓ GTFS data loaded: {gtfsStats.stops.toLocaleString()} stops, {gtfsStats.routes.toLocaleString()} routes
-                        </div>
-                    )}
-                    {gtfsStats.stops === 0 && oxigraph?.ready && (
-                        <div className="gtfs-status-warning">
-                            ⚠ No GTFS data found. Auto-loading in background... (Refresh in ~1 min)
-                        </div>
-                    )}
+            {/* Services */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    color: theme.textMuted,
+                    textTransform: 'uppercase',
+                    letterSpacing: '1px',
+                    marginBottom: '4px'
+                }}>
+                    Services
                 </div>
-            )}
+                <ServiceCard
+                    name="FastAPI"
+                    logo={<FastAPILogo />}
+                    ready={apiServer?.ready ?? false}
+                    detail={`Python Backend • Port ${apiServer?.port || 8080}`}
+                />
+                <ServiceCard
+                    name="Oxigraph"
+                    logo={<OxigraphLogo />}
+                    ready={oxigraph?.ready ?? false}
+                    detail={`Knowledge Graph • Port ${oxigraph?.port || 3030}`}
+                />
+                <ServiceCard
+                    name="React + Nginx"
+                    logo={<ReactLogo />}
+                    ready={true}
+                    detail="Frontend • Port 3000"
+                />
+            </div>
 
-            {!gtfsStats && oxigraph?.ready && (
-                <div className="status-section">
-                    <div className="status-section-title">GTFS Data</div>
-                    <div className="gtfs-status-loading">Loading statistics...</div>
+            {/* Data Stats */}
+            {gtfsStats ? (
+                <div>
+                    <div style={{
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        color: theme.textMuted,
+                        textTransform: 'uppercase',
+                        letterSpacing: '1px',
+                        marginBottom: '8px'
+                    }}>
+                        GTFS Data
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                        <StatCard value={gtfsStats.stops} label="Stations" />
+                        <StatCard value={gtfsStats.routes} label="Routes" />
+                        <StatCard value={gtfsStats.departures > 1000 ? `${Math.round(gtfsStats.departures / 1000)}K` : gtfsStats.departures} label="Departures" />
+                    </div>
                 </div>
-            )}
+            ) : stationIndex?.ready ? (
+                <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                    padding: '20px',
+                    color: theme.textMuted,
+                    fontSize: '13px',
+                }}>
+                    <div style={{
+                        width: '16px',
+                        height: '16px',
+                        border: `2px solid ${theme.textMuted}`,
+                        borderTopColor: theme.accent,
+                        borderRadius: '50%',
+                        animation: 'spin 0.8s linear infinite'
+                    }} />
+                    Loading statistics...
+                    <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+                </div>
+            ) : oxigraph?.ready ? (
+                <div style={{
+                    padding: '16px',
+                    background: `${theme.warning}15`,
+                    border: `1px solid ${theme.warning}40`,
+                    borderRadius: '10px',
+                    fontSize: '13px',
+                    color: theme.warning,
+                    textAlign: 'center'
+                }}>
+                    Loading ICE/IC train data... (~30 seconds on first start)
+                </div>
+            ) : null}
+
+            {/* Footer */}
+            <div style={{
+                fontSize: '11px',
+                color: theme.textMuted,
+                textAlign: 'center',
+                padding: '8px',
+                borderTop: `1px solid ${theme.cardBorder}`,
+            }}>
+                Transport Knowledge Graph • ICE/IC/EC
+            </div>
         </div>
     )
 }

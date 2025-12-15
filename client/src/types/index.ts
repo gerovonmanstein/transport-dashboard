@@ -40,6 +40,8 @@ export interface Departure {
 export interface ServiceInfo {
     ready: boolean;
     port?: number;
+    name?: string;
+    language?: string;
     error?: string | null;
 }
 
@@ -49,7 +51,7 @@ export interface StationIndexInfo {
 }
 
 export interface Status {
-    springBootServer?: ServiceInfo;
+    apiServer?: ServiceInfo;
     oxigraph?: ServiceInfo;
     stationIndex?: StationIndexInfo;
     allServicesReady: boolean;

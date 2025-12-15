@@ -284,7 +284,7 @@ async def status():
         pass
     
     return {
-        "springBootServer": {"ready": True, "port": 8080},
+        "apiServer": {"ready": True, "port": 8080, "name": "FastAPI", "language": "Python"},
         "oxigraph": {"ready": oxigraph_ok, "port": 3030, "error": None},
         "stationIndex": {"ready": count > 0, "stationCount": count},
         "allServicesReady": oxigraph_ok and count > 0
