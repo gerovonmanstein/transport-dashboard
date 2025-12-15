@@ -105,7 +105,7 @@ export default function App() {
 
     return (
         <>
-            <Map ref={mapRef} darkMode={darkMode} mapType={mapType} onVehicleSelect={handleVehicleSelect} />
+            <Map ref={mapRef} darkMode={darkMode} mapType={mapType} onStationSelect={handleStationSelect} onVehicleSelect={handleVehicleSelect} />
             <TopBar stationName={selectedStation?.name || (status.allServicesReady ? 'Select a Station' : 'Waiting for services...')} darkMode={darkMode} />
             <DarkModeToggle darkMode={darkMode} onToggle={() => setDarkMode(!darkMode)} />
             <MapTypeToggle mapType={mapType} darkMode={darkMode} onToggle={() => setMapType(m => m === 'street' ? 'railway' : 'street')} />

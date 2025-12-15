@@ -311,6 +311,32 @@ async def autocomplete(q: str = Query("", max_length=50), limit: int = Query(10,
              "longitude": float(r.get("lon", {}).get("value", 0))} for r in result]
 
 
+@app.get("/api/stations")
+async def get_all_stations():
+    """Get all ICE stations for map display."""
+    result = await sparql_query("""
+        PREFIX t: <http://transport.example.org/ontology#>
+        SELECT DISTINCT ?name ?id ?lat ?lon WHERE {
+            ?s a t:TransportStop ; t:hasName ?name ; t:hasStopId ?id .
+            OPTIONAL { ?s t:hasLatitude ?lat ; t:hasLongitude ?lon }
+        } LIMIT 1000
+    """)
+    
+    # Filter out stations without valid coordinates
+    stations = []
+    for r in result:
+        lat = float(r.get("lat", {}).get("value", 0))
+        lon = float(r.get("lon", {}).get("value", 0))
+        if lat != 0 and lon != 0:
+            stations.append({
+                "name": r["name"]["value"],
+                "stopId": r["id"]["value"],
+                "latitude": lat,
+                "longitude": lon
+            })
+    return stations
+
+
 @app.get("/api/departures")
 async def departures(
     station: str = Query(..., min_length=1),
