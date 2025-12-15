@@ -1,6 +1,6 @@
 """
-Transport Dashboard API - ICE-Only Optimized
-Ultra-lean FastAPI backend for ICE train departures from GTFS data.
+Transport Dashboard API - YARRRML/RML Edition
+FastAPI backend using Morph-KGC for declarative RDF mapping from GTFS data.
 """
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,11 +13,13 @@ import csv
 import io
 import re
 import unicodedata
+import tempfile
+from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 from collections import defaultdict
 
-app = FastAPI(title="ICE Transport API", version="2.0.0")
+app = FastAPI(title="ICE Transport API", version="3.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -28,17 +30,16 @@ app.add_middleware(
 
 OXIGRAPH_URL = os.getenv("OXIGRAPH_URL", "http://oxigraph:3030")
 GTFS_URL = "https://download.gtfs.de/germany/free/latest.zip"
+MAPPINGS_DIR = Path(__file__).parent / "mappings"
 
 # --- Helpers ---
-
-import unicodedata
 
 def sanitize(s: str) -> str:
     """Sanitize input for SPARQL with Unicode normalization."""
     if not s:
         return ""
     normalized = unicodedata.normalize('NFC', s)
-    return re.sub(r'[\'"\\\n\r]', '', normalized)[:100]
+    return re.sub(r'[\'\"\\\\\\n\\r]', '', normalized)[:100]
 
 
 async def sparql_query(query: str) -> list:
@@ -72,10 +73,58 @@ async def sparql_update(update: str) -> bool:
     return False
 
 
-# --- GTFS ICE Loader ---
+async def load_rdf_to_oxigraph(rdf_data: str) -> bool:
+    """Load RDF N-Triples data to Oxigraph via SPARQL UPDATE."""
+    try:
+        # Convert N-Triples to SPARQL INSERT DATA
+        lines = [line.strip() for line in rdf_data.strip().split('\n') if line.strip() and not line.startswith('#')]
+        if not lines:
+            return True
+        
+        # Batch insert - 100 triples at a time
+        batch_size = 100
+        for i in range(0, len(lines), batch_size):
+            batch = lines[i:i+batch_size]
+            triples = '\n'.join(batch)
+            update = f"INSERT DATA {{ {triples} }}"
+            success = await sparql_update(update)
+            if not success:
+                print(f"Failed to insert batch {i//batch_size + 1}")
+        
+        return True
+    except Exception as e:
+        print(f"RDF load error: {e}")
+        return False
+
+
+# --- GTFS ICE Loader with YARRRML ---
+
+def run_morph_kgc(work_dir: Path) -> str:
+    """Run Morph-KGC to transform CSV to RDF using YARRRML mapping."""
+    import morph_kgc
+    
+    # Create config for Morph-KGC
+    config = f"""
+    [CONFIGURATION]
+    output_format=N-TRIPLES
+    
+    [GTFS]
+    mappings={work_dir / 'gtfs.yarrrml.yml'}
+    """
+    
+    # Write config to temp file
+    config_path = work_dir / "config.ini"
+    config_path.write_text(config)
+    
+    # Run Morph-KGC
+    graph = morph_kgc.materialize(str(config_path))
+    
+    # Serialize to N-Triples string
+    return graph.serialize(format='nt')
+
 
 async def load_gtfs_ice_data():
-    """Download GTFS and load ICE-only stations and routes into Oxigraph."""
+    """Download GTFS and load ICE-only stations and routes into Oxigraph using YARRRML."""
     print("Clearing existing data...")
     await sparql_update("CLEAR ALL")
     
@@ -97,7 +146,6 @@ async def load_gtfs_ice_data():
             reader = csv.DictReader(io.TextIOWrapper(f, encoding='utf-8-sig'))
             for row in reader:
                 name = row.get("route_short_name", "") or row.get("route_long_name", "")
-                # ICE filter: route names starting with ICE, IC, EC
                 if any(name.upper().startswith(prefix) for prefix in ["ICE", "IC ", "EC ", "IC-", "EC-"]):
                     routes[row["route_id"]] = {
                         "name": name,
@@ -110,18 +158,18 @@ async def load_gtfs_ice_data():
         
         # Get today and tomorrow dates (Germany timezone)
         now_utc = datetime.now(timezone.utc)
-        germany_offset = timedelta(hours=1)  # CET, simplified
+        germany_offset = timedelta(hours=1)
         now_local = now_utc + germany_offset
         today = now_local.date()
         tomorrow = today + timedelta(days=1)
         today_str = today.strftime("%Y%m%d")
         tomorrow_str = tomorrow.strftime("%Y%m%d")
-        day_of_week = now_local.weekday()  # 0=Monday
+        day_of_week = now_local.weekday()
         tomorrow_dow = (day_of_week + 1) % 7
         
         print(f"Loading data for today ({today}) and tomorrow ({tomorrow})")
         
-        # Load calendar to find active services for today and tomorrow
+        # Load calendar to find active services
         day_names = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
         services_today = set()
         services_tomorrow = set()
@@ -134,15 +182,13 @@ async def load_gtfs_ice_data():
                     end = row.get("end_date", "")
                     service_id = row["service_id"]
                     
-                    # Check if service is active today
                     if start <= today_str <= end and row.get(day_names[day_of_week], "0") == "1":
                         services_today.add(service_id)
-                    # Check if service is active tomorrow
                     if start <= tomorrow_str <= end and row.get(day_names[tomorrow_dow], "0") == "1":
                         services_tomorrow.add(service_id)
         except Exception as e:
-            print(f"Calendar.txt not found or error: {e}, using all services")
-            services_today = None  # Will use all trips if calendar not available
+            print(f"Calendar.txt error: {e}, using all services")
+            services_today = None
             services_tomorrow = None
         
         print(f"Active services: {len(services_today) if services_today else 'all'} today, {len(services_tomorrow) if services_tomorrow else 'all'} tomorrow")
@@ -154,7 +200,6 @@ async def load_gtfs_ice_data():
             for row in reader:
                 if row["route_id"] in routes:
                     service_id = row.get("service_id", "")
-                    # Determine which days this trip runs
                     runs_today = services_today is None or service_id in services_today
                     runs_tomorrow = services_tomorrow is None or service_id in services_tomorrow
                     
@@ -173,7 +218,7 @@ async def load_gtfs_ice_data():
         
         print(f"Found {len(trips)} ICE trips for today/tomorrow")
         
-        # Load ALL stop_times for ICE trips to find destinations
+        # Load stop_times
         ice_stop_ids = set()
         stop_times_by_trip = defaultdict(list)
         
@@ -190,14 +235,13 @@ async def load_gtfs_ice_data():
                         "headsign": row.get("stop_headsign", "")
                     })
         
-        # Load stop details - also check for platform info in stop names
+        # Load stops
         stops = {}
         with z.open("stops.txt") as f:
             reader = csv.DictReader(io.TextIOWrapper(f, encoding='utf-8-sig'))
             for row in reader:
                 if row["stop_id"] in ice_stop_ids:
                     stop_name = row.get("stop_name", "")
-                    # Extract platform from stop name if present (e.g., "München Hbf Gl.5-10")
                     platform = None
                     if " Gl." in stop_name:
                         parts = stop_name.split(" Gl.")
@@ -215,121 +259,117 @@ async def load_gtfs_ice_data():
                         "platform": platform or row.get("platform_code", "")
                     }
         
-        # For each trip, find the final destination (last stop)
+        # Find trip destinations
         trip_destinations = {}
         for trip_id, st_list in stop_times_by_trip.items():
             sorted_stops = sorted(st_list, key=lambda x: x["sequence"])
             if sorted_stops:
                 last_stop_id = sorted_stops[-1]["stop_id"]
                 last_stop = stops.get(last_stop_id, {})
-                last_stop_name = last_stop.get("name", "")
-                # Use trip_headsign if available, otherwise use last stop name
                 headsign = trips[trip_id].get("headsign", "")
-                trip_destinations[trip_id] = headsign if headsign else last_stop_name
+                trip_destinations[trip_id] = headsign if headsign else last_stop.get("name", "")
         
         print(f"Found {len(stops)} ICE stops")
         
-        # Generate SPARQL INSERT - batch for efficiency
-        prefix = """PREFIX t: <http://transport.example.org/ontology#>
-PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
-"""
-        
-        # Insert stops in batches
-        batch_size = 100
-        stop_list = list(stops.items())
-        for i in range(0, len(stop_list), batch_size):
-            batch = stop_list[i:i+batch_size]
-            triples = []
-            for sid, s in batch:
-                name = sanitize(s["name"])
-                triples.append(f'''<http://transport.example.org/stop/{sid}> a t:TransportStop ;
-    t:hasStopId "{sid}" ;
-    t:hasName "{name}" ;
-    t:hasLatitude "{s["lat"]}"^^xsd:double ;
-    t:hasLongitude "{s["lon"]}"^^xsd:double .''')
+        # Create temp directory for YARRRML processing
+        with tempfile.TemporaryDirectory() as work_dir:
+            work_path = Path(work_dir)
             
-            update = f"{prefix}INSERT DATA {{ {' '.join(triples)} }}"
-            await sparql_update(update)
-        
-        # Build departures from stop_times - create records for today AND tomorrow
-        all_departures = []
-        for trip_id, st_list in stop_times_by_trip.items():
-            trip = trips.get(trip_id, {})
-            destination = trip_destinations.get(trip_id, "")
-            train_name = trip.get("train_name", "ICE")
-            route_type = trip.get("route_type", "ICE")
-            runs_today = trip.get("runs_today", False)
-            runs_tomorrow = trip.get("runs_tomorrow", False)
-            today_date = trip.get("today_date", today_str)
-            tomorrow_date = trip.get("tomorrow_date", tomorrow_str)
+            # Write stops.csv for YARRRML
+            stops_csv = work_path / "stops.csv"
+            with open(stops_csv, 'w', newline='', encoding='utf-8') as f:
+                writer = csv.writer(f)
+                writer.writerow(['stop_id', 'stop_name', 'stop_lat', 'stop_lon'])
+                for sid, s in stops.items():
+                    writer.writerow([sid, sanitize(s["name"]), s["lat"], s["lon"]])
             
-            for st in st_list:
-                stop = stops.get(st["stop_id"], {})
-                stop_name = stop.get("name", "")
-                platform = stop.get("platform", "")
-                dep_time = st["departure"] or st["arrival"]
+            # Build departures data
+            all_departures = []
+            for trip_id, st_list in stop_times_by_trip.items():
+                trip = trips.get(trip_id, {})
+                destination = trip_destinations.get(trip_id, "")
+                train_name = trip.get("train_name", "ICE")
+                route_type = trip.get("route_type", "ICE")
+                runs_today = trip.get("runs_today", False)
+                runs_tomorrow = trip.get("runs_tomorrow", False)
                 
-                # Skip if this is the final stop or no time
-                if dep_time and stop_name and destination and stop_name != destination:
-                    base_dep = {
-                        "stop_id": st["stop_id"],
-                        "stop_name": stop_name,
-                        "line": train_name,
-                        "route_type": route_type,
-                        "direction": destination,
-                        "platform": platform,
-                        "trip_id": trip_id
-                    }
+                for st in st_list:
+                    stop = stops.get(st["stop_id"], {})
+                    stop_name = stop.get("name", "")
+                    platform = stop.get("platform", "")
+                    dep_time = st["departure"] or st["arrival"]
                     
-                    # Create departure for today if trip runs today
-                    if runs_today:
-                        all_departures.append({
-                            **base_dep,
-                            "time": dep_time,
-                            "date": today_date,
-                            "datetime": f"{today_date}T{dep_time}"  # For sorting: 20251215T16:30:00
-                        })
-                    
-                    # Create departure for tomorrow if trip runs tomorrow
-                    if runs_tomorrow:
-                        all_departures.append({
-                            **base_dep,
-                            "time": dep_time,
-                            "date": tomorrow_date,
-                            "datetime": f"{tomorrow_date}T{dep_time}"
-                        })
-        
-        # Sort by datetime to get proper chronological order
-        all_departures.sort(key=lambda x: x["datetime"])
-        
-        print(f"Total departures to insert (2 days): {len(all_departures)}")
-        
-        # Limit and insert departures in batches (increased limit for 2 days of data)
-        limited_departures = all_departures[:30000]
-        for i in range(0, len(limited_departures), batch_size):
-            batch = limited_departures[i:i+batch_size]
-            triples = []
-            for j, dep in enumerate(batch):
-                line = sanitize(dep["line"])
-                direction = sanitize(dep["direction"])
-                stop_name = sanitize(dep["stop_name"])
-                platform = sanitize(dep["platform"])
-                route_type = sanitize(dep["route_type"])
-                datetime_val = sanitize(dep["datetime"])
-                
-                triples.append(f'''<http://transport.example.org/departure/{i+j}> a t:TransportDeparture ;
-    t:hasStopId "{dep["stop_id"]}" ;
-    t:hasStopName "{stop_name}" ;
-    t:hasLine "{line}" ;
-    t:hasRouteType "{route_type}" ;
-    t:hasDirection "{direction}" ;
-    t:hasPlannedTime "{dep["time"]}" ;
-    t:hasDateTime "{datetime_val}" ;
-    t:hasPlatform "{platform}" ;
-    t:hasType "high-speed" .''')
+                    if dep_time and stop_name and destination and stop_name != destination:
+                        base_dep = {
+                            "stop_id": st["stop_id"],
+                            "stop_name": sanitize(stop_name),
+                            "line": sanitize(train_name),
+                            "route_type": sanitize(route_type),
+                            "direction": sanitize(destination),
+                            "platform": sanitize(platform),
+                        }
+                        
+                        if runs_today:
+                            all_departures.append({
+                                **base_dep,
+                                "time": dep_time,
+                                "datetime": f"{today_str}T{dep_time}"
+                            })
+                        
+                        if runs_tomorrow:
+                            all_departures.append({
+                                **base_dep,
+                                "time": dep_time,
+                                "datetime": f"{tomorrow_str}T{dep_time}"
+                            })
             
-            update = f"{prefix}INSERT DATA {{ {' '.join(triples)} }}"
-            await sparql_update(update)
+            # Sort and limit departures
+            all_departures.sort(key=lambda x: x["datetime"])
+            limited_departures = all_departures[:30000]
+            
+            print(f"Total departures to insert (2 days): {len(limited_departures)}")
+            
+            # Write departures.csv for YARRRML
+            departures_csv = work_path / "departures.csv"
+            with open(departures_csv, 'w', newline='', encoding='utf-8') as f:
+                writer = csv.writer(f)
+                writer.writerow(['id', 'stop_id', 'stop_name', 'line', 'route_type', 'direction', 'time', 'datetime', 'platform'])
+                for i, dep in enumerate(limited_departures):
+                    writer.writerow([
+                        i,
+                        dep["stop_id"],
+                        dep["stop_name"],
+                        dep["line"],
+                        dep["route_type"],
+                        dep["direction"],
+                        dep["time"],
+                        dep["datetime"],
+                        dep["platform"]
+                    ])
+            
+            # Copy YARRRML mapping to work directory
+            import shutil
+            yarrrml_src = MAPPINGS_DIR / "gtfs.yarrrml.yml"
+            yarrrml_dst = work_path / "gtfs.yarrrml.yml"
+            shutil.copy(yarrrml_src, yarrrml_dst)
+            
+            # Run Morph-KGC
+            print("Running Morph-KGC to generate RDF...")
+            try:
+                rdf_data = run_morph_kgc(work_path)
+                triple_count = rdf_data.count('\n')
+                print(f"Morph-KGC: Generated {triple_count} triples")
+                
+                # Load RDF to Oxigraph
+                print("Loading RDF to Oxigraph...")
+                await load_rdf_to_oxigraph(rdf_data)
+                
+            except Exception as e:
+                print(f"Morph-KGC error: {e}, falling back to direct insert")
+                import traceback
+                traceback.print_exc()
+                # Fallback: direct SPARQL insert
+                await direct_insert_data(stops, limited_departures)
         
         return {"stops": len(stops), "departures": len(limited_departures), "routes": len(routes)}
         
@@ -340,11 +380,54 @@ PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
         return {"error": str(e)}
 
 
+async def direct_insert_data(stops: dict, departures: list):
+    """Fallback: Direct SPARQL INSERT (if Morph-KGC fails)."""
+    prefix = """PREFIX t: <http://transport.example.org/ontology#>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+"""
+    
+    # Insert stops
+    batch_size = 100
+    stop_list = list(stops.items())
+    for i in range(0, len(stop_list), batch_size):
+        batch = stop_list[i:i+batch_size]
+        triples = []
+        for sid, s in batch:
+            name = sanitize(s["name"])
+            triples.append(f'''<http://transport.example.org/stop/{sid}> a t:TransportStop ;
+    t:hasStopId "{sid}" ;
+    t:hasName "{name}" ;
+    t:hasLatitude "{s["lat"]}"^^xsd:double ;
+    t:hasLongitude "{s["lon"]}"^^xsd:double .''')
+        
+        update = f"{prefix}INSERT DATA {{ {' '.join(triples)} }}"
+        await sparql_update(update)
+    
+    # Insert departures
+    for i in range(0, len(departures), batch_size):
+        batch = departures[i:i+batch_size]
+        triples = []
+        for j, dep in enumerate(batch):
+            triples.append(f'''<http://transport.example.org/departure/{i+j}> a t:TransportDeparture ;
+    t:hasStopId "{dep["stop_id"]}" ;
+    t:hasStopName "{dep["stop_name"]}" ;
+    t:hasLine "{dep["line"]}" ;
+    t:hasRouteType "{dep["route_type"]}" ;
+    t:hasDirection "{dep["direction"]}" ;
+    t:hasPlannedTime "{dep["time"]}" ;
+    t:hasDateTime "{dep["datetime"]}" ;
+    t:hasPlatform "{dep["platform"]}" ;
+    t:hasType "high-speed" .''')
+        
+        update = f"{prefix}INSERT DATA {{ {' '.join(triples)} }}"
+        await sparql_update(update)
+
+
 # --- API Endpoints ---
 
 @app.get("/")
 async def root():
-    return {"status": "ICE Transport API v2.0"}
+    return {"status": "ICE Transport API v3.0 (YARRRML Edition)"}
 
 
 @app.get("/api/status")
@@ -355,7 +438,6 @@ async def status():
     departure_count = 0
     
     try:
-        # Get station count
         result = await sparql_query("""
             PREFIX t: <http://transport.example.org/ontology#>
             SELECT (COUNT(DISTINCT ?s) AS ?c) WHERE { ?s a t:TransportStop }
@@ -364,7 +446,6 @@ async def status():
             station_count = int(result[0].get("c", {}).get("value", 0))
             oxigraph_ok = True
         
-        # Get departure count
         dep_result = await sparql_query("""
             PREFIX t: <http://transport.example.org/ontology#>
             SELECT (COUNT(?d) AS ?c) WHERE { ?d a t:TransportDeparture }
@@ -374,7 +455,6 @@ async def status():
     except:
         pass
     
-    # Data is considered fresh if we have both stations and departures
     data_loaded = station_count > 0 and departure_count > 0
     
     return {
@@ -392,7 +472,6 @@ async def websocket_status(websocket: WebSocket):
     await websocket.accept()
     try:
         while True:
-            # Get current status and stats
             status_data = await status()
             stats_data = await gtfs_stats()
             combined_data = {
@@ -400,7 +479,6 @@ async def websocket_status(websocket: WebSocket):
                 "gtfsStats": stats_data
             }
             await websocket.send_json(combined_data)
-            # Wait 3 seconds before next update
             await asyncio.sleep(3)
     except WebSocketDisconnect:
         pass
@@ -415,7 +493,6 @@ async def autocomplete(q: str = Query("", max_length=50), limit: int = Query(10,
         return []
     
     sq = sanitize(q)
-    # Get more results than limit to allow for grouping
     result = await sparql_query(f"""
         PREFIX t: <http://transport.example.org/ontology#>
         SELECT DISTINCT ?name ?id ?lat ?lon WHERE {{
@@ -425,7 +502,6 @@ async def autocomplete(q: str = Query("", max_length=50), limit: int = Query(10,
         }} LIMIT {limit * 5}
     """)
     
-    # Group stations by name - combine multiple stop IDs into one station
     stations_by_name = {}
     for r in result:
         name = r["name"]["value"]
@@ -441,16 +517,14 @@ async def autocomplete(q: str = Query("", max_length=50), limit: int = Query(10,
                 "longitude": lon
             }
         else:
-            # Add stop_id to existing station
             stations_by_name[name]["stopIds"].append(stop_id)
     
-    # Return as list with primary stopId for compatibility
     stations = []
     for s in list(stations_by_name.values())[:limit]:
         stations.append({
             "name": s["name"],
-            "stopId": s["stopIds"][0],  # Primary stop ID
-            "stopIds": s["stopIds"],     # All stop IDs for this station
+            "stopId": s["stopIds"][0],
+            "stopIds": s["stopIds"],
             "latitude": s["latitude"],
             "longitude": s["longitude"]
         })
@@ -468,7 +542,6 @@ async def get_all_stations():
         } LIMIT 2000
     """)
     
-    # Group stations by name - combine multiple stop IDs into one station
     stations_by_name = {}
     for r in result:
         name = r["name"]["value"]
@@ -487,21 +560,18 @@ async def get_all_stations():
                 "longitude": lon
             }
         else:
-            # Add stop_id to existing station
             stations_by_name[name]["stopIds"].append(stop_id)
-            # Average the coordinates (in case they differ slightly)
             existing = stations_by_name[name]
             count = len(existing["stopIds"])
             existing["latitude"] = ((existing["latitude"] * (count - 1)) + lat) / count
             existing["longitude"] = ((existing["longitude"] * (count - 1)) + lon) / count
     
-    # Return as list with primary stopId for compatibility
     stations = []
     for s in stations_by_name.values():
         stations.append({
             "name": s["name"],
-            "stopId": s["stopIds"][0],  # Primary stop ID
-            "stopIds": s["stopIds"],     # All stop IDs for this station
+            "stopId": s["stopIds"][0],
+            "stopIds": s["stopIds"],
             "latitude": s["latitude"],
             "longitude": s["longitude"]
         })
@@ -512,24 +582,19 @@ async def get_all_stations():
 async def departures(
     station: str = Query(..., min_length=1),
     stopId: Optional[str] = None,
-    stopIds: Optional[str] = None,  # Comma-separated list of stop IDs
+    stopIds: Optional[str] = None,
     limit: int = Query(20, le=100),
     offset: int = Query(0, ge=0)
 ):
     """Get ICE departures for a station (deduplicated, future only)."""
     sq = sanitize(station)
     
-    # Get current time in Europe/Berlin timezone (UTC+1, or UTC+2 in summer)
-    # GTFS times are in local time (Germany), so we need to compare with local time
     now_utc = datetime.now(timezone.utc)
-    # Germany is UTC+1 (winter) or UTC+2 (summer) - approximate with +1 for now
     germany_offset = timedelta(hours=1)
     now_local = now_utc + germany_offset
     current_time_str = now_local.strftime("%H:%M:%S")
     
-    # Build filter clause - support multiple stop IDs
     if stopIds:
-        # Multiple stop IDs passed as comma-separated string
         id_list = [sanitize(sid.strip()) for sid in stopIds.split(",")]
         id_values = ", ".join([f'"{sid}"' for sid in id_list])
         filter_clause = f'FILTER(?id IN ({id_values}))'
@@ -538,14 +603,10 @@ async def departures(
     else:
         filter_clause = f'FILTER(CONTAINS(LCASE(?stopName), LCASE("{sq}")))'
     
-    # Build current datetime string for filtering (YYYYMMDDTHH:MM:SS)
     today_str = now_local.strftime("%Y%m%d")
     current_datetime_str = f"{today_str}T{current_time_str}"
-    
-    # Filter departures to show only those after current datetime
     datetime_filter = f'FILTER(?datetime >= "{current_datetime_str}")'
     
-    # Request more than needed to account for duplicates we'll filter out
     result = await sparql_query(f"""
         PREFIX t: <http://transport.example.org/ontology#>
         SELECT DISTINCT ?line ?direction ?time ?datetime ?platform ?stopName ?id ?routeType WHERE {{
@@ -563,7 +624,6 @@ async def departures(
         }} ORDER BY ?datetime LIMIT {limit * 3} OFFSET {offset}
     """)
     
-    # Deduplicate by line + direction + time combination
     seen = set()
     unique_departures = []
     for r in result:
@@ -633,8 +693,7 @@ async def load_gtfs():
 @app.on_event("startup")
 async def startup():
     """Auto-load ICE GTFS data if database is empty."""
-    import asyncio
-    await asyncio.sleep(3)  # Wait for Oxigraph
+    await asyncio.sleep(3)
     
     try:
         result = await sparql_query("""
@@ -644,7 +703,7 @@ async def startup():
         count = int(result[0].get("c", {}).get("value", 0)) if result else 0
         
         if count == 0:
-            print("Database empty, loading ICE GTFS data...")
+            print("Database empty, loading ICE GTFS data with YARRRML...")
             r = await load_gtfs_ice_data()
             print(f"Loaded: {r}")
         else:

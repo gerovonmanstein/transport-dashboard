@@ -1,0 +1,31 @@
+prefixes:
+  t: http://transport.example.org/ontology#
+  xsd: http://www.w3.org/2001/XMLSchema#
+
+mappings:
+  stops:
+    sources:
+      - ['stops.csv~csv']
+    s: http://transport.example.org/stop/$(stop_id)
+    po:
+      - [a, t:TransportStop]
+      - [t:hasStopId, $(stop_id)]
+      - [t:hasName, $(stop_name)]
+      - [t:hasLatitude, $(stop_lat), xsd:double]
+      - [t:hasLongitude, $(stop_lon), xsd:double]
+
+  departures:
+    sources:
+      - ['departures.csv~csv']
+    s: http://transport.example.org/departure/$(id)
+    po:
+      - [a, t:TransportDeparture]
+      - [t:hasStopId, $(stop_id)]
+      - [t:hasStopName, $(stop_name)]
+      - [t:hasLine, $(line)]
+      - [t:hasRouteType, $(route_type)]
+      - [t:hasDirection, $(direction)]
+      - [t:hasPlannedTime, $(time)]
+      - [t:hasDateTime, $(datetime)]
+      - [t:hasPlatform, $(platform)]
+      - [t:hasType, high-speed]

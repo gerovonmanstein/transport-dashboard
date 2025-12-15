@@ -30,9 +30,11 @@ The application consists of three Docker containers:
 ### Data Flow
 
 1. On startup, the server downloads GTFS data from gtfs.de
-2. Data is transformed into RDF triples and stored in Oxigraph
-3. Client connects via WebSocket for real-time status updates
-4. User searches for stations and views departure information
+2. Data is filtered for ICE/IC/EC routes and preprocessed into CSV
+3. YARRRML mappings (via Morph-KGC) transform CSV → RDF triples
+4. RDF triples are stored in Oxigraph
+5. Client connects via WebSocket for real-time status updates
+6. User searches for stations and views departure information
 
 ## Features
 
