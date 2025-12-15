@@ -26,6 +26,7 @@ export interface Departure {
     line?: string;
     direction?: string;
     type?: string;
+    routeType?: string;
     plannedTime?: string;
     actualTime?: string;
     delay?: string | number;

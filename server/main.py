@@ -12,6 +12,7 @@ import csv
 import io
 import re
 from typing import Optional
+from collections import defaultdict
 
 app = FastAPI(title="ICE Transport API", version="2.0.0")
 
@@ -72,7 +73,7 @@ async def load_gtfs_ice_data():
     print("Downloading GTFS data...")
     
     try:
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with httpx.AsyncClient(timeout=180.0) as client:
             r = await client.get(GTFS_URL)
             if r.status_code != 200:
                 print(f"Failed to download GTFS: {r.status_code}")
@@ -99,49 +100,78 @@ async def load_gtfs_ice_data():
             return {"error": "No ICE routes found"}
         
         # Load trips for ICE routes
+        # In German GTFS, trip_short_name often contains the actual train number like "ICE 579"
         trips = {}
         with z.open("trips.txt") as f:
             reader = csv.DictReader(io.TextIOWrapper(f, encoding='utf-8-sig'))
             for row in reader:
                 if row["route_id"] in routes:
+                    # Prefer trip_short_name (actual train number) over route_short_name
+                    train_name = row.get("trip_short_name", "") or routes[row["route_id"]]["name"]
                     trips[row["trip_id"]] = {
                         "route_id": row["route_id"],
                         "headsign": row.get("trip_headsign", ""),
-                        "route_name": routes[row["route_id"]]["name"]
+                        "train_name": train_name,
+                        "route_type": routes[row["route_id"]]["name"].split()[0]  # ICE, IC, or EC
                     }
         
         print(f"Found {len(trips)} ICE trips")
         
-        # Load stops (only those used by ICE trips)
+        # Load ALL stop_times for ICE trips to find destinations
         ice_stop_ids = set()
-        stop_times_data = []
+        stop_times_by_trip = defaultdict(list)
         
         with z.open("stop_times.txt") as f:
             reader = csv.DictReader(io.TextIOWrapper(f, encoding='utf-8-sig'))
             for row in reader:
                 if row["trip_id"] in trips:
                     ice_stop_ids.add(row["stop_id"])
-                    stop_times_data.append({
-                        "trip_id": row["trip_id"],
+                    stop_times_by_trip[row["trip_id"]].append({
                         "stop_id": row["stop_id"],
                         "arrival": row.get("arrival_time", ""),
                         "departure": row.get("departure_time", ""),
-                        "sequence": row.get("stop_sequence", "0")
+                        "sequence": int(row.get("stop_sequence", "0")),
+                        "headsign": row.get("stop_headsign", "")
                     })
         
-        # Load stop details
+        # Load stop details - also check for platform info in stop names
         stops = {}
         with z.open("stops.txt") as f:
             reader = csv.DictReader(io.TextIOWrapper(f, encoding='utf-8-sig'))
             for row in reader:
                 if row["stop_id"] in ice_stop_ids:
+                    stop_name = row.get("stop_name", "")
+                    # Extract platform from stop name if present (e.g., "München Hbf Gl.5-10")
+                    platform = None
+                    if " Gl." in stop_name:
+                        parts = stop_name.split(" Gl.")
+                        stop_name = parts[0]
+                        platform = "Gl. " + parts[1]
+                    elif "Gleis " in stop_name:
+                        parts = stop_name.split("Gleis ")
+                        stop_name = parts[0].strip()
+                        platform = "Gleis " + parts[1]
+                    
                     stops[row["stop_id"]] = {
-                        "name": row.get("stop_name", ""),
+                        "name": stop_name,
                         "lat": row.get("stop_lat", "0"),
-                        "lon": row.get("stop_lon", "0")
+                        "lon": row.get("stop_lon", "0"),
+                        "platform": platform or row.get("platform_code", "")
                     }
         
-        print(f"Found {len(stops)} ICE stops, {len(stop_times_data)} stop times")
+        # For each trip, find the final destination (last stop)
+        trip_destinations = {}
+        for trip_id, st_list in stop_times_by_trip.items():
+            sorted_stops = sorted(st_list, key=lambda x: x["sequence"])
+            if sorted_stops:
+                last_stop_id = sorted_stops[-1]["stop_id"]
+                last_stop = stops.get(last_stop_id, {})
+                last_stop_name = last_stop.get("name", "")
+                # Use trip_headsign if available, otherwise use last stop name
+                headsign = trips[trip_id].get("headsign", "")
+                trip_destinations[trip_id] = headsign if headsign else last_stop_name
+        
+        print(f"Found {len(stops)} ICE stops")
         
         # Generate SPARQL INSERT - batch for efficiency
         prefix = """PREFIX t: <http://transport.example.org/ontology#>
@@ -165,35 +195,66 @@ PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
             update = f"{prefix}INSERT DATA {{ {' '.join(triples)} }}"
             await sparql_update(update)
         
-        # Insert departures (stop_times) in batches - limit to first 5000 for performance
-        limited_stop_times = stop_times_data[:5000]
-        for i in range(0, len(limited_stop_times), batch_size):
-            batch = limited_stop_times[i:i+batch_size]
-            triples = []
-            for j, st in enumerate(batch):
-                trip = trips.get(st["trip_id"], {})
+        # Build departures from stop_times
+        all_departures = []
+        for trip_id, st_list in stop_times_by_trip.items():
+            trip = trips.get(trip_id, {})
+            destination = trip_destinations.get(trip_id, "")
+            train_name = trip.get("train_name", "ICE")
+            route_type = trip.get("route_type", "ICE")
+            
+            for st in st_list:
                 stop = stops.get(st["stop_id"], {})
-                line = sanitize(trip.get("route_name", ""))
-                direction = sanitize(trip.get("headsign", ""))
-                stop_name = sanitize(stop.get("name", ""))
-                dep_id = f"{st['trip_id']}_{st['stop_id']}_{st['sequence']}"
+                stop_name = stop.get("name", "")
+                platform = stop.get("platform", "")
+                dep_time = st["departure"] or st["arrival"]
+                
+                # Skip if this is the final stop or no time
+                if dep_time and stop_name and destination and stop_name != destination:
+                    all_departures.append({
+                        "stop_id": st["stop_id"],
+                        "stop_name": stop_name,
+                        "line": train_name,
+                        "route_type": route_type,
+                        "direction": destination,
+                        "time": dep_time,
+                        "platform": platform,
+                        "trip_id": trip_id
+                    })
+        
+        print(f"Total departures to insert: {len(all_departures)}")
+        
+        # Limit and insert departures in batches
+        limited_departures = all_departures[:15000]
+        for i in range(0, len(limited_departures), batch_size):
+            batch = limited_departures[i:i+batch_size]
+            triples = []
+            for j, dep in enumerate(batch):
+                line = sanitize(dep["line"])
+                direction = sanitize(dep["direction"])
+                stop_name = sanitize(dep["stop_name"])
+                platform = sanitize(dep["platform"])
+                route_type = sanitize(dep["route_type"])
                 
                 triples.append(f'''<http://transport.example.org/departure/{i+j}> a t:TransportDeparture ;
-    t:hasStopId "{st["stop_id"]}" ;
+    t:hasStopId "{dep["stop_id"]}" ;
     t:hasStopName "{stop_name}" ;
     t:hasLine "{line}" ;
+    t:hasRouteType "{route_type}" ;
     t:hasDirection "{direction}" ;
-    t:hasPlannedTime "{st["departure"] or st["arrival"]}" ;
-    t:hasType "high-speed" ;
-    t:hasTripId "{st["trip_id"]}" .''')
+    t:hasPlannedTime "{dep["time"]}" ;
+    t:hasPlatform "{platform}" ;
+    t:hasType "high-speed" .''')
             
             update = f"{prefix}INSERT DATA {{ {' '.join(triples)} }}"
             await sparql_update(update)
         
-        return {"stops": len(stops), "departures": len(limited_stop_times), "routes": len(routes)}
+        return {"stops": len(stops), "departures": len(limited_departures), "routes": len(routes)}
         
     except Exception as e:
         print(f"GTFS load error: {e}")
+        import traceback
+        traceback.print_exc()
         return {"error": str(e)}
 
 
@@ -257,14 +318,15 @@ async def departures(
     limit: int = Query(20, le=100),
     offset: int = Query(0, ge=0)
 ):
-    """Get ICE departures for a station."""
+    """Get ICE departures for a station (deduplicated)."""
     sq = sanitize(station)
     
     filter_clause = f'FILTER(?id = "{stopId}")' if stopId else f'FILTER(CONTAINS(LCASE(?stopName), LCASE("{sq}")))'
     
+    # Request more than needed to account for duplicates we'll filter out
     result = await sparql_query(f"""
         PREFIX t: <http://transport.example.org/ontology#>
-        SELECT ?line ?direction ?time ?platform ?stopName ?id WHERE {{
+        SELECT DISTINCT ?line ?direction ?time ?platform ?stopName ?id ?routeType WHERE {{
             ?d a t:TransportDeparture ;
                t:hasStopId ?id ;
                t:hasStopName ?stopName ;
@@ -272,13 +334,36 @@ async def departures(
                t:hasDirection ?direction ;
                t:hasPlannedTime ?time .
             OPTIONAL {{ ?d t:hasPlatform ?platform }}
+            OPTIONAL {{ ?d t:hasRouteType ?routeType }}
             {filter_clause}
-        }} ORDER BY ?time LIMIT {limit} OFFSET {offset}
+        }} ORDER BY ?time LIMIT {limit * 3} OFFSET {offset}
     """)
     
-    return [{"line": r["line"]["value"], "direction": r["direction"]["value"],
-             "plannedTime": r["time"]["value"], "platform": r.get("platform", {}).get("value"),
-             "type": "high-speed"} for r in result]
+    # Deduplicate by line + direction + time combination
+    seen = set()
+    unique_departures = []
+    for r in result:
+        line = r["line"]["value"]
+        direction = r["direction"]["value"] if r.get("direction", {}).get("value") else "Unknown"
+        time = r["time"]["value"]
+        platform = r.get("platform", {}).get("value", "") or ""
+        route_type = r.get("routeType", {}).get("value", "ICE") or "ICE"
+        key = f"{line}|{direction}|{time}"
+        
+        if key not in seen:
+            seen.add(key)
+            unique_departures.append({
+                "line": line, 
+                "direction": direction,
+                "plannedTime": time, 
+                "platform": platform if platform else None,
+                "routeType": route_type,
+                "type": "high-speed"
+            })
+            if len(unique_departures) >= limit:
+                break
+    
+    return unique_departures
 
 
 @app.get("/api/gtfs-stats")
