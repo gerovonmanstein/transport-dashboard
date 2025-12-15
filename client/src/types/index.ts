@@ -43,6 +43,7 @@ export interface Status {
     stationIndex?: StationIndexInfo;
     departureData?: DepartureDataInfo;
     allServicesReady: boolean;
+    gtfsStats?: GtfsStats;
 }
 
 // GTFS Stats types

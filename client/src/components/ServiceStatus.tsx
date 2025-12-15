@@ -1,5 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
-import { fetchGtfsStats } from '../utils/api'
 import type { Status } from '../types'
 
 interface Props {
@@ -38,12 +36,8 @@ const ReactLogo = () => (
 )
 
 export default function ServiceStatus({ darkMode, status }: Props) {
-    const { data: gtfsStats } = useQuery({
-        queryKey: ['gtfsStats'],
-        queryFn: fetchGtfsStats,
-        refetchInterval: 5000,
-        enabled: status?.oxigraph?.ready === true,
-    })
+    // Use gtfsStats from the status object (comes via WebSocket now)
+    const gtfsStats = status?.gtfsStats
 
     const theme = {
         bg: darkMode ? '#1e293b' : '#f8fafc',

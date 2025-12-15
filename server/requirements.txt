@@ -3,3 +3,4 @@ uvicorn
 httpx
 rdflib
 pydantic
+websockets

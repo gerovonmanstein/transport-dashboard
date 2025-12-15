@@ -2,9 +2,10 @@
 Transport Dashboard API - ICE-Only Optimized
 Ultra-lean FastAPI backend for ICE train departures from GTFS data.
 """
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+import asyncio
 import httpx
 import os
 import zipfile
@@ -383,6 +384,28 @@ async def status():
         "departureData": {"loaded": departure_count > 0, "count": departure_count},
         "allServicesReady": oxigraph_ok and data_loaded
     }
+
+
+@app.websocket("/ws/status")
+async def websocket_status(websocket: WebSocket):
+    """WebSocket endpoint for real-time status and stats updates."""
+    await websocket.accept()
+    try:
+        while True:
+            # Get current status and stats
+            status_data = await status()
+            stats_data = await gtfs_stats()
+            combined_data = {
+                **status_data,
+                "gtfsStats": stats_data
+            }
+            await websocket.send_json(combined_data)
+            # Wait 3 seconds before next update
+            await asyncio.sleep(3)
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        print(f"WebSocket error: {e}")
 
 
 @app.get("/api/autocomplete")

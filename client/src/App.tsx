@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import Map from './components/Map'
 import Filters from './components/Filters'
 import Departures from './components/Departures'
@@ -7,7 +6,8 @@ import ServiceStatus from './components/ServiceStatus'
 import TopBar from './components/TopBar'
 import DarkModeToggle from './components/DarkModeToggle'
 import MapTypeToggle from './components/MapTypeToggle'
-import { fetchStatus, fetchDepartures } from './utils/api'
+import { fetchDepartures } from './utils/api'
+import { useStatusWebSocket } from './hooks/useStatusWebSocket'
 import type { Station, Departure, MapRef } from './types'
 
 export default function App() {
@@ -22,11 +22,8 @@ export default function App() {
     const [view, setView] = useState<'departures' | 'status'>('status')
     const mapRef = useRef<MapRef | null>(null)
 
-    const { data: status = { allServicesReady: false } } = useQuery({
-        queryKey: ['status'],
-        queryFn: fetchStatus,
-        refetchInterval: 3000,
-    })
+    const { status } = useStatusWebSocket()
+    const safeStatus = status ?? { allServicesReady: false }
 
     useEffect(() => {
         document.documentElement.classList.toggle('dark-mode', darkMode)
@@ -36,9 +33,9 @@ export default function App() {
     useEffect(() => { localStorage.setItem('mapType', mapType) }, [mapType])
 
     useEffect(() => {
-        if (!status.allServicesReady) setView('status')
+        if (!safeStatus.allServicesReady) setView('status')
         else if (selectedStation) setView('departures')
-    }, [status.allServicesReady, selectedStation])
+    }, [safeStatus.allServicesReady, selectedStation])
 
     const loadDepartures = useCallback(async (station: Station, appendOffset = 0, append = false) => {
         if (!append) {
@@ -79,10 +76,10 @@ export default function App() {
     return (
         <>
             <Map ref={mapRef} darkMode={darkMode} mapType={mapType} onStationSelect={handleStationSelect} />
-            <TopBar stationName={selectedStation?.name || (status.allServicesReady ? 'Select a Station' : 'Waiting for services...')} darkMode={darkMode} />
+            <TopBar stationName={selectedStation?.name || (safeStatus.allServicesReady ? 'Select a Station' : 'Waiting for services...')} darkMode={darkMode} />
             <DarkModeToggle darkMode={darkMode} onToggle={() => setDarkMode(!darkMode)} />
             <MapTypeToggle mapType={mapType} darkMode={darkMode} onToggle={() => setMapType(m => m === 'street' ? 'railway' : 'street')} />
-            <Filters onStationSelect={handleStationSelect} servicesReady={status.allServicesReady} darkMode={darkMode} />
+            <Filters onStationSelect={handleStationSelect} servicesReady={safeStatus.allServicesReady} darkMode={darkMode} />
 
             <div className="panel" style={{ right: '16px', top: '50%', transform: 'translateY(-50%)', width: '384px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
@@ -104,7 +101,7 @@ export default function App() {
                     </button>
                 </div>
                 <div style={{ maxHeight: 'calc(85vh - 100px)', overflowY: 'auto' }}>
-                    {view === 'departures' && status.allServicesReady && selectedStation ? (
+                    {view === 'departures' && safeStatus.allServicesReady && selectedStation ? (
                         <Departures
                             departures={departures}
                             selectedStation={selectedStation}
@@ -115,7 +112,7 @@ export default function App() {
                             darkMode={darkMode}
                         />
                     ) : (
-                        <ServiceStatus darkMode={darkMode} status={status} />
+                        <ServiceStatus darkMode={darkMode} status={safeStatus} />
                     )}
                 </div>
             </div>
