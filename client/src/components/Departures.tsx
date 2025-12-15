@@ -115,116 +115,172 @@ export default function Departures({ departures, selectedStation, loading, hasMo
                 const routeType = dep.routeType || 'ICE'
                 const trainColors = TRAIN_COLORS[routeType] || TRAIN_COLORS['ICE']
 
-                return (
+                // Date separator logic
+                const currentDate = dep.date;
+                const prevDate = index > 0 ? departures[index - 1].date : null;
+                const showSeparator = currentDate && currentDate !== prevDate;
+
+                const separator = showSeparator || (index === 0 && currentDate) ? (
                     <div
-                        key={`${dep.line}-${dep.direction}-${dep.plannedTime}-${index}`}
+                        key={`sep-${currentDate}`}
                         style={{
-                            display: 'flex',
-                            alignItems: 'stretch',
+                            padding: '12px 0',
+                            textAlign: 'center',
+                            fontSize: '13px',
+                            fontWeight: 600,
+                            color: theme.textSecondary,
+                            background: darkMode ? 'rgba(0,0,0,0.2)' : '#f3f4f6',
                             borderBottom: `1px solid ${theme.border}`,
-                            background: theme.bg,
-                            transition: 'background 0.15s ease',
-                            cursor: 'pointer'
+                            borderTop: index > 0 ? `1px solid ${theme.border}` : 'none'
                         }}
-                        onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.background = theme.bgHover }}
-                        onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.background = theme.bg }}
                     >
-                        {/* Time - Large and Bold */}
-                        <div style={{
-                            minWidth: '80px',
-                            padding: '16px 12px 16px 0',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center'
-                        }}>
-                            <span style={{
-                                fontSize: '28px',
-                                fontWeight: 700,
-                                color: theme.text,
-                                fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-                                letterSpacing: '-1px'
-                            }}>
-                                {formatTime(dep.plannedTime)}
-                            </span>
-                        </div>
+                        {(() => {
+                            if (!currentDate) return '';
+                            // Parse YYYYMMDD
+                            const year = parseInt(currentDate.substring(0, 4));
+                            const month = parseInt(currentDate.substring(4, 6)) - 1; // 0-indexed
+                            const day = parseInt(currentDate.substring(6, 8));
+                            const dateObj = new Date(year, month, day);
 
-                        {/* Main Info - Destination is PRIMARY */}
-                        <div style={{
-                            flex: 1,
-                            padding: '14px 0',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            justifyContent: 'center',
-                            minWidth: 0
-                        }}>
-                            {/* DESTINATION - Largest, Most Important */}
+                            const dayName = dateObj.toLocaleDateString('en-US', { weekday: 'long' });
+                            return `--- ${dayName} ${day.toString().padStart(2, '0')}.${(month + 1).toString().padStart(2, '0')}.${year} ---`;
+                        })()}
+                    </div>
+                ) : null;
+
+                return (
+                    <div key={`${dep.line}-${dep.direction}-${dep.plannedTime}-${index}-wrapper`}>
+                        {separator}
+                        <div
+                            key={`${dep.line}-${dep.direction}-${dep.plannedTime}-${index}`}
+                            style={{
+                                display: 'flex',
+                                alignItems: 'stretch',
+                                borderBottom: `1px solid ${theme.border}`,
+                                background: theme.bg,
+                                transition: 'background 0.15s ease',
+                                cursor: 'pointer'
+                            }}
+                            onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.background = theme.bgHover }}
+                            onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.background = theme.bg }}
+                        >
+                            {/* Time - Large and Bold */}
                             <div style={{
-                                fontSize: '18px',
-                                fontWeight: 700,
-                                color: theme.text,
-                                marginBottom: '6px',
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis'
+                                minWidth: '80px',
+                                padding: '16px 12px 16px 0',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center'
                             }}>
-                                {dep.direction || 'Unbekanntes Ziel'}
-                            </div>
-
-                            {/* Train Type & Number */}
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                {/* Train badge - DB style */}
-                                <span style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    minWidth: '44px',
-                                    height: '22px',
-                                    padding: '0 6px',
-                                    borderRadius: '3px',
-                                    fontSize: '12px',
-                                    fontWeight: 700,
-                                    letterSpacing: '0.5px',
-                                    background: trainColors.bg,
-                                    color: trainColors.text,
-                                    border: routeType === 'ICE' ? '2px solid #ec0016' : 'none'
-                                }}>
-                                    {routeType}
-                                </span>
-
-                                {/* Train number */}
-                                <span style={{
-                                    fontSize: '14px',
-                                    fontWeight: 500,
-                                    color: theme.textSecondary
-                                }}>
-                                    {dep.line}
-                                </span>
-                            </div>
-                        </div>
-
-                        {/* Platform - Right aligned */}
-                        <div style={{
-                            minWidth: '60px',
-                            padding: '16px 0 16px 12px',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'flex-end',
-                            justifyContent: 'center'
-                        }}>
-                            {dep.platform ? (
-                                <>
-                                    <span style={{ fontSize: '11px', color: theme.textSecondary, marginBottom: '2px' }}>Gleis</span>
+                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                                     <span style={{
-                                        fontSize: '20px',
+                                        fontSize: '28px',
                                         fontWeight: 700,
-                                        color: theme.text
+                                        color: theme.text,
+                                        fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+                                        letterSpacing: '-1px',
+                                        lineHeight: '1.2'
                                     }}>
-                                        {dep.platform.replace('Gl. ', '').replace('Gleis ', '')}
+                                        {formatTime(dep.plannedTime)}
                                     </span>
-                                </>
-                            ) : (
-                                <span style={{ fontSize: '12px', color: theme.textMuted }}>—</span>
-                            )}
+                                    {dep.date && (
+                                        <span style={{
+                                            fontSize: '11px',
+                                            color: theme.textSecondary,
+                                            marginTop: '2px',
+                                            fontWeight: 500
+                                        }}>
+                                            {(() => {
+                                                const today = new Date().toISOString().split('T')[0].replace(/-/g, '');
+                                                const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0].replace(/-/g, '');
+                                                if (dep.date === today) return 'Today';
+                                                if (dep.date === tomorrow) return 'Tomorrow';
+                                                // Format 20251215 -> 15.12.
+                                                return `${dep.date.substring(6, 8)}.${dep.date.substring(4, 6)}.`;
+                                            })()}
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Main Info - Destination is PRIMARY */}
+                            <div style={{
+                                flex: 1,
+                                padding: '14px 0',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                justifyContent: 'center',
+                                minWidth: 0
+                            }}>
+                                {/* DESTINATION - Largest, Most Important */}
+                                <div style={{
+                                    fontSize: '18px',
+                                    fontWeight: 700,
+                                    color: theme.text,
+                                    marginBottom: '6px',
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis'
+                                }}>
+                                    {dep.direction || 'Unbekanntes Ziel'}
+                                </div>
+
+                                {/* Train Type & Number */}
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    {/* Train badge - DB style */}
+                                    <span style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        minWidth: '44px',
+                                        height: '22px',
+                                        padding: '0 6px',
+                                        borderRadius: '3px',
+                                        fontSize: '12px',
+                                        fontWeight: 700,
+                                        letterSpacing: '0.5px',
+                                        background: trainColors.bg,
+                                        color: trainColors.text,
+                                        border: routeType === 'ICE' ? '2px solid #ec0016' : 'none'
+                                    }}>
+                                        {routeType}
+                                    </span>
+
+                                    {/* Train number */}
+                                    <span style={{
+                                        fontSize: '14px',
+                                        fontWeight: 500,
+                                        color: theme.textSecondary
+                                    }}>
+                                        {dep.line}
+                                    </span>
+                                </div>
+                            </div>
+
+                            {/* Platform - Right aligned */}
+                            <div style={{
+                                minWidth: '60px',
+                                padding: '16px 0 16px 12px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'flex-end',
+                                justifyContent: 'center'
+                            }}>
+                                {dep.platform ? (
+                                    <>
+                                        <span style={{ fontSize: '11px', color: theme.textSecondary, marginBottom: '2px' }}>Platform</span>
+                                        <span style={{
+                                            fontSize: '20px',
+                                            fontWeight: 700,
+                                            color: theme.text
+                                        }}>
+                                            {dep.platform.replace('Gl. ', '').replace('Gleis ', '')}
+                                        </span>
+                                    </>
+                                ) : (
+                                    <span style={{ fontSize: '12px', color: theme.textMuted }}>—</span>
+                                )}
+                            </div>
                         </div>
                     </div>
                 )
@@ -234,21 +290,47 @@ export default function Departures({ departures, selectedStation, loading, hasMo
                 <div
                     id="scroll-sentinel"
                     style={{
-                        display: 'flex', justifyContent: 'center', alignItems: 'center',
-                        padding: '20px', gap: '8px'
+                        display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center',
+                        padding: '24px', gap: '12px',
+                        background: `linear-gradient(to bottom, transparent, ${theme.bg})`,
                     }}
                 >
-                    {loadingMore && (
+                    {loadingMore ? (
                         <>
                             <div style={{
-                                width: '16px', height: '16px',
-                                border: `2px solid ${theme.border}`,
-                                borderTopColor: theme.spinnerActive,
-                                borderRadius: '50%',
-                                animation: 'spin 0.8s linear infinite'
-                            }} />
-                            <span style={{ fontSize: '14px', color: theme.textSecondary }}>Weitere laden...</span>
+                                display: 'flex', alignItems: 'center', gap: '12px'
+                            }}>
+                                <div style={{
+                                    width: '20px', height: '20px',
+                                    border: `3px solid ${theme.border}`,
+                                    borderTopColor: '#ec0016',
+                                    borderRadius: '50%',
+                                    animation: 'spin 0.8s linear infinite'
+                                }} />
+                                <span style={{ fontSize: '14px', fontWeight: 500, color: theme.text }}>Loading more departures...</span>
+                            </div>
+                            <span style={{ fontSize: '12px', color: theme.textSecondary }}>
+                                {departures.length} departures loaded • Fetching next 20
+                            </span>
                         </>
+                    ) : (
+                        <button
+                            onClick={onLoadMore}
+                            style={{
+                                padding: '10px 20px',
+                                background: 'linear-gradient(135deg, #ec0016 0%, #a0000f 100%)',
+                                color: 'white',
+                                border: 'none',
+                                borderRadius: '8px',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                                transition: 'transform 0.2s'
+                            }}
+                            onMouseEnter={(e) => (e.target as HTMLButtonElement).style.transform = 'scale(1.02)'}
+                            onMouseLeave={(e) => (e.target as HTMLButtonElement).style.transform = 'scale(1)'}
+                        >
+                            Load More ({departures.length} loaded)
+                        </button>
                     )}
                 </div>
             )}

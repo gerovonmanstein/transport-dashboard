@@ -11,6 +11,7 @@ import zipfile
 import csv
 import io
 import re
+import unicodedata
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 from collections import defaultdict
@@ -29,11 +30,14 @@ GTFS_URL = "https://download.gtfs.de/germany/free/latest.zip"
 
 # --- Helpers ---
 
+import unicodedata
+
 def sanitize(s: str) -> str:
-    """Sanitize input for SPARQL."""
+    """Sanitize input for SPARQL with Unicode normalization."""
     if not s:
         return ""
-    return re.sub(r'[\'"\\\n\r]', '', s)[:100]
+    normalized = unicodedata.normalize('NFC', s)
+    return re.sub(r'[\'"\\\n\r]', '', normalized)[:100]
 
 
 async def sparql_query(query: str) -> list:
@@ -71,6 +75,9 @@ async def sparql_update(update: str) -> bool:
 
 async def load_gtfs_ice_data():
     """Download GTFS and load ICE-only stations and routes into Oxigraph."""
+    print("Clearing existing data...")
+    await sparql_update("CLEAR ALL")
+    
     print("Downloading GTFS data...")
     
     try:
@@ -100,23 +107,70 @@ async def load_gtfs_ice_data():
         if not routes:
             return {"error": "No ICE routes found"}
         
+        # Get today and tomorrow dates (Germany timezone)
+        now_utc = datetime.now(timezone.utc)
+        germany_offset = timedelta(hours=1)  # CET, simplified
+        now_local = now_utc + germany_offset
+        today = now_local.date()
+        tomorrow = today + timedelta(days=1)
+        today_str = today.strftime("%Y%m%d")
+        tomorrow_str = tomorrow.strftime("%Y%m%d")
+        day_of_week = now_local.weekday()  # 0=Monday
+        tomorrow_dow = (day_of_week + 1) % 7
+        
+        print(f"Loading data for today ({today}) and tomorrow ({tomorrow})")
+        
+        # Load calendar to find active services for today and tomorrow
+        day_names = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+        services_today = set()
+        services_tomorrow = set()
+        
+        try:
+            with z.open("calendar.txt") as f:
+                reader = csv.DictReader(io.TextIOWrapper(f, encoding='utf-8-sig'))
+                for row in reader:
+                    start = row.get("start_date", "")
+                    end = row.get("end_date", "")
+                    service_id = row["service_id"]
+                    
+                    # Check if service is active today
+                    if start <= today_str <= end and row.get(day_names[day_of_week], "0") == "1":
+                        services_today.add(service_id)
+                    # Check if service is active tomorrow
+                    if start <= tomorrow_str <= end and row.get(day_names[tomorrow_dow], "0") == "1":
+                        services_tomorrow.add(service_id)
+        except Exception as e:
+            print(f"Calendar.txt not found or error: {e}, using all services")
+            services_today = None  # Will use all trips if calendar not available
+            services_tomorrow = None
+        
+        print(f"Active services: {len(services_today) if services_today else 'all'} today, {len(services_tomorrow) if services_tomorrow else 'all'} tomorrow")
+        
         # Load trips for ICE routes
-        # In German GTFS, trip_short_name often contains the actual train number like "ICE 579"
         trips = {}
         with z.open("trips.txt") as f:
             reader = csv.DictReader(io.TextIOWrapper(f, encoding='utf-8-sig'))
             for row in reader:
                 if row["route_id"] in routes:
-                    # Prefer trip_short_name (actual train number) over route_short_name
-                    train_name = row.get("trip_short_name", "") or routes[row["route_id"]]["name"]
-                    trips[row["trip_id"]] = {
-                        "route_id": row["route_id"],
-                        "headsign": row.get("trip_headsign", ""),
-                        "train_name": train_name,
-                        "route_type": routes[row["route_id"]]["name"].split()[0]  # ICE, IC, or EC
-                    }
+                    service_id = row.get("service_id", "")
+                    # Determine which days this trip runs
+                    runs_today = services_today is None or service_id in services_today
+                    runs_tomorrow = services_tomorrow is None or service_id in services_tomorrow
+                    
+                    if runs_today or runs_tomorrow:
+                        train_name = row.get("trip_short_name", "") or routes[row["route_id"]]["name"]
+                        trips[row["trip_id"]] = {
+                            "route_id": row["route_id"],
+                            "headsign": row.get("trip_headsign", ""),
+                            "train_name": train_name,
+                            "route_type": routes[row["route_id"]]["name"].split()[0],
+                            "runs_today": runs_today,
+                            "runs_tomorrow": runs_tomorrow,
+                            "today_date": today_str,
+                            "tomorrow_date": tomorrow_str
+                        }
         
-        print(f"Found {len(trips)} ICE trips")
+        print(f"Found {len(trips)} ICE trips for today/tomorrow")
         
         # Load ALL stop_times for ICE trips to find destinations
         ice_stop_ids = set()
@@ -196,13 +250,17 @@ PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
             update = f"{prefix}INSERT DATA {{ {' '.join(triples)} }}"
             await sparql_update(update)
         
-        # Build departures from stop_times
+        # Build departures from stop_times - create records for today AND tomorrow
         all_departures = []
         for trip_id, st_list in stop_times_by_trip.items():
             trip = trips.get(trip_id, {})
             destination = trip_destinations.get(trip_id, "")
             train_name = trip.get("train_name", "ICE")
             route_type = trip.get("route_type", "ICE")
+            runs_today = trip.get("runs_today", False)
+            runs_tomorrow = trip.get("runs_tomorrow", False)
+            today_date = trip.get("today_date", today_str)
+            tomorrow_date = trip.get("tomorrow_date", tomorrow_str)
             
             for st in st_list:
                 stop = stops.get(st["stop_id"], {})
@@ -212,21 +270,41 @@ PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
                 
                 # Skip if this is the final stop or no time
                 if dep_time and stop_name and destination and stop_name != destination:
-                    all_departures.append({
+                    base_dep = {
                         "stop_id": st["stop_id"],
                         "stop_name": stop_name,
                         "line": train_name,
                         "route_type": route_type,
                         "direction": destination,
-                        "time": dep_time,
                         "platform": platform,
                         "trip_id": trip_id
-                    })
+                    }
+                    
+                    # Create departure for today if trip runs today
+                    if runs_today:
+                        all_departures.append({
+                            **base_dep,
+                            "time": dep_time,
+                            "date": today_date,
+                            "datetime": f"{today_date}T{dep_time}"  # For sorting: 20251215T16:30:00
+                        })
+                    
+                    # Create departure for tomorrow if trip runs tomorrow
+                    if runs_tomorrow:
+                        all_departures.append({
+                            **base_dep,
+                            "time": dep_time,
+                            "date": tomorrow_date,
+                            "datetime": f"{tomorrow_date}T{dep_time}"
+                        })
         
-        print(f"Total departures to insert: {len(all_departures)}")
+        # Sort by datetime to get proper chronological order
+        all_departures.sort(key=lambda x: x["datetime"])
         
-        # Limit and insert departures in batches
-        limited_departures = all_departures[:15000]
+        print(f"Total departures to insert (2 days): {len(all_departures)}")
+        
+        # Limit and insert departures in batches (increased limit for 2 days of data)
+        limited_departures = all_departures[:30000]
         for i in range(0, len(limited_departures), batch_size):
             batch = limited_departures[i:i+batch_size]
             triples = []
@@ -236,6 +314,7 @@ PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
                 stop_name = sanitize(dep["stop_name"])
                 platform = sanitize(dep["platform"])
                 route_type = sanitize(dep["route_type"])
+                datetime_val = sanitize(dep["datetime"])
                 
                 triples.append(f'''<http://transport.example.org/departure/{i+j}> a t:TransportDeparture ;
     t:hasStopId "{dep["stop_id"]}" ;
@@ -244,6 +323,7 @@ PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
     t:hasRouteType "{route_type}" ;
     t:hasDirection "{direction}" ;
     t:hasPlannedTime "{dep["time"]}" ;
+    t:hasDateTime "{datetime_val}" ;
     t:hasPlatform "{platform}" ;
     t:hasType "high-speed" .''')
             
@@ -268,26 +348,40 @@ async def root():
 
 @app.get("/api/status")
 async def status():
-    """Get service status."""
+    """Get service status with data freshness info."""
     oxigraph_ok = False
-    count = 0
+    station_count = 0
+    departure_count = 0
     
     try:
+        # Get station count
         result = await sparql_query("""
             PREFIX t: <http://transport.example.org/ontology#>
             SELECT (COUNT(DISTINCT ?s) AS ?c) WHERE { ?s a t:TransportStop }
         """)
         if result:
-            count = int(result[0].get("c", {}).get("value", 0))
+            station_count = int(result[0].get("c", {}).get("value", 0))
             oxigraph_ok = True
+        
+        # Get departure count
+        dep_result = await sparql_query("""
+            PREFIX t: <http://transport.example.org/ontology#>
+            SELECT (COUNT(?d) AS ?c) WHERE { ?d a t:TransportDeparture }
+        """)
+        if dep_result:
+            departure_count = int(dep_result[0].get("c", {}).get("value", 0))
     except:
         pass
+    
+    # Data is considered fresh if we have both stations and departures
+    data_loaded = station_count > 0 and departure_count > 0
     
     return {
         "apiServer": {"ready": True, "port": 8080, "name": "FastAPI", "language": "Python"},
         "oxigraph": {"ready": oxigraph_ok, "port": 3030, "error": None},
-        "stationIndex": {"ready": count > 0, "stationCount": count},
-        "allServicesReady": oxigraph_ok and count > 0
+        "stationIndex": {"ready": station_count > 0, "stationCount": station_count},
+        "departureData": {"loaded": departure_count > 0, "count": departure_count},
+        "allServicesReady": oxigraph_ok and data_loaded
     }
 
 
@@ -421,25 +515,29 @@ async def departures(
     else:
         filter_clause = f'FILTER(CONTAINS(LCASE(?stopName), LCASE("{sq}")))'
     
-    # Add time filter to only get departures after current time
-    # GTFS times can be > 24:00:00 for overnight services, so we handle that
-    time_filter = f'FILTER(?time >= "{current_time_str}")'
+    # Build current datetime string for filtering (YYYYMMDDTHH:MM:SS)
+    today_str = now_local.strftime("%Y%m%d")
+    current_datetime_str = f"{today_str}T{current_time_str}"
+    
+    # Filter departures to show only those after current datetime
+    datetime_filter = f'FILTER(?datetime >= "{current_datetime_str}")'
     
     # Request more than needed to account for duplicates we'll filter out
     result = await sparql_query(f"""
         PREFIX t: <http://transport.example.org/ontology#>
-        SELECT DISTINCT ?line ?direction ?time ?platform ?stopName ?id ?routeType WHERE {{
+        SELECT DISTINCT ?line ?direction ?time ?datetime ?platform ?stopName ?id ?routeType WHERE {{
             ?d a t:TransportDeparture ;
                t:hasStopId ?id ;
                t:hasStopName ?stopName ;
                t:hasLine ?line ;
                t:hasDirection ?direction ;
-               t:hasPlannedTime ?time .
+               t:hasPlannedTime ?time ;
+               t:hasDateTime ?datetime .
             OPTIONAL {{ ?d t:hasPlatform ?platform }}
             OPTIONAL {{ ?d t:hasRouteType ?routeType }}
             {filter_clause}
-            {time_filter}
-        }} ORDER BY ?time LIMIT {limit * 3} OFFSET {offset}
+            {datetime_filter}
+        }} ORDER BY ?datetime LIMIT {limit * 3} OFFSET {offset}
     """)
     
     # Deduplicate by line + direction + time combination
@@ -459,6 +557,8 @@ async def departures(
                 "line": line, 
                 "direction": direction,
                 "plannedTime": time, 
+                "date": r["datetime"]["value"].split("T")[0], 
+                "datetime": r["datetime"]["value"],
                 "platform": platform if platform else None,
                 "routeType": route_type,
                 "type": "high-speed"

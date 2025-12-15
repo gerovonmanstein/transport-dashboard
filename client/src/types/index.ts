@@ -13,6 +13,8 @@ export interface Departure {
     direction?: string;
     routeType?: string;
     plannedTime?: string;
+    date?: string;  // YYYYMMDD
+    datetime?: string; // YYYYMMDDTHH:MM:SS
     platform?: string;
 }
 
@@ -30,10 +32,16 @@ export interface StationIndexInfo {
     stationCount: number;
 }
 
+export interface DepartureDataInfo {
+    loaded: boolean;
+    count: number;
+}
+
 export interface Status {
     apiServer?: ServiceInfo;
     oxigraph?: ServiceInfo;
     stationIndex?: StationIndexInfo;
+    departureData?: DepartureDataInfo;
     allServicesReady: boolean;
 }
 

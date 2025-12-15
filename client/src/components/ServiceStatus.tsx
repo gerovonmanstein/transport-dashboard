@@ -65,7 +65,7 @@ export default function ServiceStatus({ darkMode, status }: Props) {
         )
     }
 
-    const { apiServer, oxigraph, stationIndex, allServicesReady } = status
+    const { apiServer, oxigraph, stationIndex, departureData, allServicesReady } = status
 
     // Compact service card
     const ServiceCard = ({
