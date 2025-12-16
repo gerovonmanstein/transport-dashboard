@@ -1078,26 +1078,43 @@ async def prefetch_routes(request: Request):
 
 @app.on_event("startup")
 async def startup():
-    """Load caches on startup - from DB if available, otherwise from GTFS."""
+    """
+    Non-blocking startup: Server starts immediately, data loads in background.
+    Check /api/status for loading progress.
+    """
     import asyncio
-    await asyncio.sleep(2)  # Wait for Oxigraph
+    
+    print("Server starting (data will load in background)...")
+    
+    # Start background data loading task
+    asyncio.create_task(background_data_load())
+    
+    print("Server ready! Data loading in background...")
+
+
+async def background_data_load():
+    """Background task to load data without blocking server startup."""
+    import asyncio
+    
+    # Wait a bit for Oxigraph to be ready
+    await asyncio.sleep(3)
     
     try:
-        print("Checking Oxigraph connection...")
+        print("Background: Checking Oxigraph connection...")
         
         # Try to load trip_routes_cache from database (fast restart)
         cache_loaded = await load_trip_routes_cache_from_db()
         
         if not cache_loaded:
             # No cached data - do full GTFS load
-            print("No cached data found, loading ICE GTFS data...")
+            print("Background: No cached data, loading ICE GTFS data...")
             r = await load_gtfs_ice_data()
-            print(f"Loaded: {r}")
+            print(f"Background: Loaded: {r}")
             
             # Save trip_routes_cache for next restart
             await save_trip_routes_cache_to_db()
         
-        print("Startup complete!")
+        print("Background: Data load complete!")
         
         # Load cached routes from database (persisted across restarts)
         await load_cached_routes_from_db()
@@ -1106,7 +1123,7 @@ async def startup():
         asyncio.create_task(prewarm_route_cache())
 
     except Exception as e:
-        print(f"Startup error: {e}")
+        print(f"Background data load error: {e}")
 
 
 async def warm_caches_from_db():
