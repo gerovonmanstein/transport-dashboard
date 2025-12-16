@@ -11,8 +11,8 @@ interface Props {
     darkMode?: boolean
     onDepartureHover?: (line: string, direction: string) => void
     onDepartureLeave?: () => void
-    onDepartureClick?: (line: string, direction: string) => void
-    lockedDeparture?: { line: string; direction: string } | null
+    onDepartureClick?: (line: string, direction: string, plannedTime?: string) => void
+    lockedDeparture?: { line: string; direction: string; plannedTime?: string } | null
 }
 
 const formatTime = (time?: string): string => {
@@ -161,10 +161,10 @@ export default function Departures({ departures, selectedStation, loading, hasMo
                                 display: 'flex',
                                 alignItems: 'stretch',
                                 borderBottom: `1px solid ${theme.border}`,
-                                borderLeft: lockedDeparture?.line === dep.line && lockedDeparture?.direction === dep.direction
+                                borderLeft: lockedDeparture?.line === dep.line && lockedDeparture?.direction === dep.direction && lockedDeparture?.plannedTime === dep.plannedTime
                                     ? '4px solid #ec0016'
                                     : '4px solid transparent',
-                                background: lockedDeparture?.line === dep.line && lockedDeparture?.direction === dep.direction
+                                background: lockedDeparture?.line === dep.line && lockedDeparture?.direction === dep.direction && lockedDeparture?.plannedTime === dep.plannedTime
                                     ? (darkMode ? '#374151' : '#fff5f5')
                                     : theme.bg,
                                 transition: 'all 0.15s ease',
@@ -172,17 +172,17 @@ export default function Departures({ departures, selectedStation, loading, hasMo
                             }}
                             onClick={() => {
                                 if (dep.line && dep.direction && onDepartureClick) {
-                                    onDepartureClick(dep.line, dep.direction);
+                                    onDepartureClick(dep.line, dep.direction, dep.plannedTime);
                                 }
                             }}
                             onMouseEnter={(e) => {
-                                if (!(lockedDeparture?.line === dep.line && lockedDeparture?.direction === dep.direction)) {
+                                if (!(lockedDeparture?.line === dep.line && lockedDeparture?.direction === dep.direction && lockedDeparture?.plannedTime === dep.plannedTime)) {
                                     (e.currentTarget as HTMLDivElement).style.background = theme.bgHover;
                                 }
                                 if (dep.line && dep.direction && onDepartureHover) onDepartureHover(dep.line, dep.direction);
                             }}
                             onMouseLeave={(e) => {
-                                if (!(lockedDeparture?.line === dep.line && lockedDeparture?.direction === dep.direction)) {
+                                if (!(lockedDeparture?.line === dep.line && lockedDeparture?.direction === dep.direction && lockedDeparture?.plannedTime === dep.plannedTime)) {
                                     (e.currentTarget as HTMLDivElement).style.background = theme.bg;
                                 }
                                 if (onDepartureLeave) onDepartureLeave();

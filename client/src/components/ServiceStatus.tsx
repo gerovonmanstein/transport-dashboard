@@ -214,6 +214,38 @@ export default function ServiceStatus({ darkMode, status }: Props) {
                         <StatCard value={gtfsStats.routes} label="Routes" />
                         <StatCard value={gtfsStats.departures > 1000 ? `${Math.round(gtfsStats.departures / 1000)}K` : gtfsStats.departures} label="Departures" />
                     </div>
+
+                    {/* Route Preload Progress */}
+                    {status.preloadProgress && status.preloadProgress.total > 0 && (
+                        <div style={{ marginTop: '12px' }}>
+                            <div style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                marginBottom: '6px'
+                            }}>
+                                <span style={{ fontSize: '12px', color: theme.textMuted }}>
+                                    Route Pre-caching
+                                </span>
+                                <span style={{ fontSize: '12px', fontWeight: 600, color: status.preloadProgress.done ? theme.success : '#3b82f6' }}>
+                                    {status.preloadProgress.done ? '✓ Complete' : `${Math.round((status.preloadProgress.current / status.preloadProgress.total) * 100)}%`}
+                                </span>
+                            </div>
+                            <div style={{
+                                height: '4px',
+                                background: darkMode ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)',
+                                borderRadius: '2px',
+                                overflow: 'hidden'
+                            }}>
+                                <div style={{
+                                    height: '100%',
+                                    width: `${Math.round((status.preloadProgress.current / status.preloadProgress.total) * 100)}%`,
+                                    background: status.preloadProgress.done ? theme.success : '#3b82f6',
+                                    transition: 'width 0.3s ease'
+                                }} />
+                            </div>
+                        </div>
+                    )}
                 </div>
             ) : stationIndex?.ready ? (
                 <div style={{

@@ -71,6 +71,7 @@ export interface Status {
     departureData?: DepartureDataInfo;
     allServicesReady: boolean;
     gtfsStats?: GtfsStats;
+    preloadProgress?: { current: number; total: number; done: boolean };
 }
 
 // GTFS Stats types
@@ -85,10 +86,10 @@ export interface MapRef {
     setView: (center: [number, number], zoom: number) => void;
     addStationMarker: (station: Station) => void;
     drawRoute: (coordinates: [number, number][], color?: string) => void;
-    addTrainMarkers: (trains: ActiveTrain[], onTrainClick?: (line: string, direction: string) => void) => void;
+    addTrainMarkers: (trains: ActiveTrain[], onTrainClick?: (tripId: string, line: string, direction: string) => void) => void;
     showRouteForTrain: (pastRoute?: [number, number][], futureRoute?: [number, number][]) => void;
     showRoutedGeometry: (geometry: [number, number][], trainInfo?: { position: [number, number], line: string, direction: string }) => void;
     hideRoute: () => void;
     clearTrainLayers: () => void;
-    dimBackground: (dim: boolean, highlightTrainId?: { line: string, direction: string }) => void;
+    dimBackground: (dim: boolean, highlightTrainId?: string) => void;
 }

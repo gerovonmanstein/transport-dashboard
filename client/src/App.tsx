@@ -21,7 +21,8 @@ export default function App() {
     const [mapType, setMapType] = useState<'street' | 'railway'>((localStorage.getItem('mapType') as 'street' | 'railway') || 'street')
     const [view, setView] = useState<'departures' | 'status'>('status')
     const [activeTrains, setActiveTrains] = useState<ActiveTrain[]>([])
-    const [lockedDeparture, setLockedDeparture] = useState<{ line: string; direction: string } | null>(null)
+    // Use tripId+plannedTime for unique train identification
+    const [lockedTrain, setLockedTrain] = useState<{ tripId: string; line: string; direction: string; plannedTime?: string } | null>(null)
     const mapRef = useRef<MapRef | null>(null)
 
     const { status } = useStatusWebSocket()
@@ -84,6 +85,22 @@ export default function App() {
             } else {
                 setDepartures(data)
                 setOffset(data.length)
+
+                // Priority prefetch routes for visible departures (non-blocking)
+                if (data.length > 0) {
+                    const routesToPrefetch = data
+                        .slice(0, 10)
+                        .filter(d => d.line && d.direction)
+                        .map(d => ({ line: d.line, direction: d.direction }))
+
+                    if (routesToPrefetch.length > 0) {
+                        fetch('/api/prefetch-routes', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ routes: routesToPrefetch })
+                        }).catch(() => { }) // Ignore errors, this is best-effort
+                    }
+                }
             }
             setHasMore(data.length === 20)
         } catch (e) {
@@ -116,31 +133,31 @@ export default function App() {
 
     // Show route on hover over a departure (only if not showing locked route)
     const handleDepartureHover = useCallback((line: string, direction: string) => {
-        // If there's a locked departure, don't change the route on hover
-        if (lockedDeparture) return
+        // If there's a locked train, don't change the route on hover
+        if (lockedTrain) return
 
         const train = activeTrains.find(t => t.line === line && t.direction === direction)
         if (train && mapRef.current) {
             mapRef.current.showRouteForTrain(train.pastRoute, train.futureRoute)
-            mapRef.current.dimBackground(true, { line, direction })
+            mapRef.current.dimBackground(true, train.tripId)
         }
-    }, [activeTrains, lockedDeparture])
+    }, [activeTrains, lockedTrain])
 
     // Hide route when leaving a departure (only if no locked route)
     const handleDepartureLeave = useCallback(() => {
-        if (lockedDeparture) return
+        if (lockedTrain) return
 
         if (mapRef.current) {
             mapRef.current.hideRoute()
             mapRef.current.dimBackground(false)
         }
-    }, [lockedDeparture])
+    }, [lockedTrain])
 
-    // Click to lock/unlock a route
-    const handleDepartureClick = useCallback(async (line: string, direction: string) => {
-        // If clicking the same departure, unlock it
-        if (lockedDeparture?.line === line && lockedDeparture?.direction === direction) {
-            setLockedDeparture(null)
+    // Click to lock/unlock a route - uses tripId for unique identification
+    const handleTrainClick = useCallback(async (tripId: string, line: string, direction: string) => {
+        // If clicking the same train, unlock it
+        if (lockedTrain?.tripId === tripId) {
+            setLockedTrain(null)
             if (mapRef.current) {
                 mapRef.current.hideRoute()
                 mapRef.current.dimBackground(false)
@@ -148,13 +165,13 @@ export default function App() {
             return
         }
 
-        // Lock this departure
-        setLockedDeparture({ line, direction })
+        // Lock this specific train
+        setLockedTrain({ tripId, line, direction })
 
         // Find train for position logic
-        const train = activeTrains.find(t => t.line === line && t.direction === direction)
+        const train = activeTrains.find(t => t.tripId === tripId)
 
-        // Fetch routed geometry from OSRM
+        // Fetch routed geometry from BRouter
         try {
             const response = await fetch(`/api/train-route/${encodeURIComponent(line)}/${encodeURIComponent(direction)}`)
             const data = await response.json()
@@ -165,26 +182,70 @@ export default function App() {
                     line: train.line,
                     direction: train.direction
                 } : undefined)
-                mapRef.current.dimBackground(true, { line, direction })
+                mapRef.current.dimBackground(true, tripId)
                 return
             }
         } catch (err) {
             console.log('Failed to fetch routed geometry, using straight lines:', err)
         }
 
-        // Fallback to straight lines if OSRM fails
+        // Fallback to straight lines if routing fails
         if (train && mapRef.current) {
             mapRef.current.showRouteForTrain(train.pastRoute, train.futureRoute)
-            mapRef.current.dimBackground(true, { line, direction })
+            mapRef.current.dimBackground(true, tripId)
         }
-    }, [activeTrains, lockedDeparture])
+    }, [activeTrains, lockedTrain])
+
+    // Handle departure board click - fetch and show route even if no active train
+    const handleDepartureClick = useCallback(async (line: string, direction: string, plannedTime?: string) => {
+        // Find matching train if one exists
+        const train = activeTrains.find(t => t.line === line && t.direction === direction)
+
+        // If clicking same departure, unlock
+        if (lockedTrain?.line === line && lockedTrain?.direction === direction && lockedTrain?.plannedTime === plannedTime) {
+            setLockedTrain(null)
+            if (mapRef.current) {
+                mapRef.current.hideRoute()
+                mapRef.current.dimBackground(false)
+            }
+            return
+        }
+
+        // Lock this departure (use tripId if train exists, or generate a key)
+        const tripId = train?.tripId || `${line}|${direction}`
+        setLockedTrain({ tripId, line, direction, plannedTime })
+
+        // Fetch routed geometry
+        try {
+            const response = await fetch(`/api/train-route/${encodeURIComponent(line)}/${encodeURIComponent(direction)}`)
+            const data = await response.json()
+
+            if (data.geometry && data.geometry.length >= 2 && mapRef.current) {
+                mapRef.current.showRoutedGeometry(data.geometry, train ? {
+                    position: train.position,
+                    line: train.line,
+                    direction: train.direction
+                } : undefined)
+                mapRef.current.dimBackground(true, tripId)
+                return
+            }
+        } catch (err) {
+            console.log('Failed to fetch routed geometry:', err)
+        }
+
+        // Fallback to straight lines if routing fails and train exists
+        if (train && mapRef.current) {
+            mapRef.current.showRouteForTrain(train.pastRoute, train.futureRoute)
+            mapRef.current.dimBackground(true, tripId)
+        }
+    }, [activeTrains, lockedTrain])
 
     // Update markers when active trains change
     useEffect(() => {
         if (mapRef.current && activeTrains.length > 0) {
-            mapRef.current.addTrainMarkers(activeTrains, handleDepartureClick)
+            mapRef.current.addTrainMarkers(activeTrains, handleTrainClick)
         }
-    }, [activeTrains, handleDepartureClick])
+    }, [activeTrains, handleTrainClick])
 
     return (
         <>
@@ -226,7 +287,7 @@ export default function App() {
                             onDepartureHover={handleDepartureHover}
                             onDepartureLeave={handleDepartureLeave}
                             onDepartureClick={handleDepartureClick}
-                            lockedDeparture={lockedDeparture}
+                            lockedDeparture={lockedTrain ? { line: lockedTrain.line, direction: lockedTrain.direction, plannedTime: lockedTrain.plannedTime } : null}
                         />
                     ) : (
                         <ServiceStatus darkMode={darkMode} status={safeStatus} />

@@ -52,6 +52,9 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
     const routeLayersRef = useRef<L.Polyline[]>([])
     const trainMarkersRef = useRef<L.Marker[]>([])
 
+    // Track dim state to re-apply after layer changes
+    const dimStateRef = useRef<{ dim: boolean; highlightTrainId?: string }>({ dim: false })
+
     // Keep track of latest onStationSelect callback
     const onStationSelectRef = useRef(onStationSelect)
     useEffect(() => { onStationSelectRef.current = onStationSelect }, [onStationSelect])
@@ -69,6 +72,24 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
             className: 'train-marker',
             iconSize: [12, 12],
             iconAnchor: [6, 6]
+        })
+    }
+
+    // Create highlighted train icon - larger with pulsing ring
+    const createHighlightedTrainIcon = (routeType: string) => {
+        const color = routeType === 'ICE' ? '#1e40af' : (routeType === 'IC' || routeType === 'EC' ? '#0369a1' : '#0284c7')
+        const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+          <circle cx="18" cy="18" r="16" fill="none" stroke="${color}" stroke-width="2" opacity="0.3" class="pulse-ring"/>
+          <circle cx="18" cy="18" r="12" fill="none" stroke="${color}" stroke-width="2" opacity="0.5"/>
+          <circle cx="18" cy="18" r="7" fill="${color}" stroke="#ffffff" stroke-width="2"/>
+        </svg>
+      `
+        return L.divIcon({
+            html: svg,
+            className: 'train-marker-highlighted',
+            iconSize: [36, 36],
+            iconAnchor: [18, 18]
         })
     }
 
@@ -118,7 +139,7 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
             nextStop: string;
             pastRoute?: [number, number][];
             futureRoute?: [number, number][];
-        }>, onTrainClick?: (line: string, direction: string) => void) => {
+        }>, onTrainClick?: (tripId: string, line: string, direction: string) => void) => {
             if (!mapRef.current) return
 
             // Clear existing train markers
@@ -140,11 +161,12 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
                         className: 'train-tooltip'
                     })
                     .on('click', () => {
-                        if (onTrainClick) onTrainClick(train.line, train.direction)
+                        if (onTrainClick) onTrainClick(train.tripId, train.line, train.direction)
                     });
 
-                // Attach identity to marker for highlighting
-                (marker as any).trainIdentity = `${train.line}|${train.direction}`;
+                // Attach identity to marker for highlighting (use tripId for uniqueness)
+                (marker as any).trainIdentity = train.tripId;
+                (marker as any).routeType = train.routeType;
 
                 marker.addTo(mapRef.current)
                 trainMarkersRef.current.push(marker)
@@ -268,7 +290,10 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
             trainMarkersRef.current.forEach(m => mapRef.current?.removeLayer(m))
             trainMarkersRef.current = []
         },
-        dimBackground: (dim: boolean, highlightTrainId?: { line: string, direction: string }) => {
+        dimBackground: (dim: boolean, highlightTrainId?: string) => {
+            // Store dim state for re-applying after layer changes
+            dimStateRef.current = { dim, highlightTrainId }
+
             // Dim the OpenRailwayMap overlay
             if (railwayLayerRef.current) {
                 railwayLayerRef.current.setOpacity(dim ? 0.2 : 1)
@@ -282,20 +307,28 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
                 const el = marker.getElement()
                 if (el) el.style.opacity = dim ? '0.3' : '1'
             })
-            // Dim train markers - exclude the highlighted one
+            // Dim train markers - exclude the highlighted one and make it prominent
             trainMarkersRef.current.forEach(marker => {
                 const el = marker.getElement()
-                if (el) {
-                    const id = (marker as any).trainIdentity;
-                    const isHighlighted = highlightTrainId && id === `${highlightTrainId.line}|${highlightTrainId.direction}`;
+                const tripId = (marker as any).trainIdentity;
+                const routeType = (marker as any).routeType || 'ICE';
+                const isHighlighted = highlightTrainId && tripId === highlightTrainId;
 
-                    // Highlighted train gets opacity 1, others get 0.4 if dim is true
-                    if (dim) {
-                        el.style.opacity = isHighlighted ? '1' : '0.4';
-                        // Optionally scale up highlighted marker? Leaflet markers don't scale easily via CSS transform on icon div
+                if (dim) {
+                    if (isHighlighted) {
+                        // Swap to highlighted icon
+                        marker.setIcon(createHighlightedTrainIcon(routeType))
+                        marker.setZIndexOffset(2000)
+                        if (el) el.style.opacity = '1'
                     } else {
-                        el.style.opacity = '1';
+                        // Dim other trains
+                        if (el) el.style.opacity = '0.3'
                     }
+                } else {
+                    // Restore normal icons
+                    marker.setIcon(createTrainIcon(routeType))
+                    marker.setZIndexOffset(500)
+                    if (el) el.style.opacity = '1'
                 }
             })
         }
@@ -467,6 +500,19 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
     useEffect(() => {
         if (!mapRef.current) return
         updateMapLayers()
+
+        // Re-apply dim state after layer change
+        if (dimStateRef.current.dim) {
+            // Small delay to ensure layers are ready
+            setTimeout(() => {
+                if (baseLayerRef.current) {
+                    baseLayerRef.current.setOpacity(0.4)
+                }
+                if (railwayLayerRef.current) {
+                    railwayLayerRef.current.setOpacity(0.2)
+                }
+            }, 50)
+        }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [darkMode, mapType])
 
@@ -487,6 +533,21 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
       }
       .station-marker-selected svg {
         filter: drop-shadow(0 2px 4px rgba(0,0,0,0.4));
+      }
+      .train-marker, .train-marker-highlighted {
+        background: transparent !important;
+        border: none !important;
+      }
+      .train-marker-highlighted svg {
+        filter: drop-shadow(0 2px 8px rgba(30, 64, 175, 0.6));
+      }
+      .train-marker-highlighted .pulse-ring {
+        animation: pulse-ring 1.5s ease-out infinite;
+      }
+      @keyframes pulse-ring {
+        0% { opacity: 0.3; transform: scale(1); }
+        50% { opacity: 0.1; transform: scale(1.1); }
+        100% { opacity: 0.3; transform: scale(1); }
       }
       .leaflet-popup-content-wrapper {
         border-radius: 8px !important;

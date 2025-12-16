@@ -2,7 +2,7 @@
 Transport Dashboard API - ICE-Only Optimized
 Ultra-lean FastAPI backend for ICE train departures from GTFS data.
 """
-from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import asyncio
@@ -26,34 +26,183 @@ stops_cache: dict = {}  # {stop_id: {"name": str, "lat": float, "lon": float}}
 route_geometry_cache: dict = {}  # {(start_lat,start_lon,end_lat,end_lon): [[lat,lon], ...]}
 
 # OSRM public demo server for route geometry (not actual rail, but follows geography)
-OSRM_BASE_URL = "https://router.project-osrm.org/route/v1/driving"
+# BRouter API for rail routing
+BROUTER_URL = "https://brouter.de/brouter"
 
-async def get_route_geometry(coords: list[tuple[float, float]]) -> list[list[float]]:
+# Cache for routed geometries: key = "line|direction", value = [[lat, lon], ...]
+routed_geometry_cache: dict = {}
+
+# Preload progress tracking: {"current": int, "total": int, "done": bool}
+preload_progress: dict = {"current": 0, "total": 0, "done": False}
+
+async def get_route_geometry(coords: list[tuple[float, float]], cache_key: str = None) -> list[list[float]]:
     """
-    Get actual route geometry between a list of coordinates using OSRM.
-    Falls back to straight lines if OSRM fails.
+    Get actual route geometry between a list of coordinates using BRouter (Rail Profile).
+    Falls back to straight lines if API fails.
+    Uses caching to avoid redundant API calls.
     """
     if len(coords) < 2:
         return [[c[0], c[1]] for c in coords]
     
-    # Build OSRM URL with all coordinates
-    coord_str = ";".join([f"{lon},{lat}" for lat, lon in coords])
-    url = f"{OSRM_BASE_URL}/{coord_str}?overview=full&geometries=geojson"
+    # Check cache first
+    if cache_key and cache_key in routed_geometry_cache:
+        return routed_geometry_cache[cache_key]
+    
+    # Build BRouter URL with all coordinates
+    # Format: lon,lat|lon,lat|...
+    # Input coords are [lat, lon]
+    coord_str = "|".join([f"{lon},{lat}" for lat, lon in coords])
+    
+    params = {
+        "lonlats": coord_str,
+        "profile": "rail",
+        "alternativeidx": "0",
+        "format": "geojson"
+    }
     
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.get(url)
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.get(BROUTER_URL, params=params)
             if response.status_code == 200:
                 data = response.json()
-                if data.get("code") == "Ok" and data.get("routes"):
-                    geom = data["routes"][0]["geometry"]["coordinates"]
-                    # OSRM returns [lon, lat], we need [lat, lon]
-                    return [[coord[1], coord[0]] for coord in geom]
+                if "features" in data and len(data["features"]) > 0:
+                    # BRouter returns GeoJSON [lon, lat]
+                    geom = data["features"][0]["geometry"]["coordinates"]
+                    # Convert to [lat, lon]
+                    result = [[coord[1], coord[0]] for coord in geom]
+                    # Cache the result
+                    if cache_key:
+                        routed_geometry_cache[cache_key] = result
+                    return result
     except Exception as e:
-        print(f"OSRM request failed: {e}")
+        print(f"Routing request failed: {e}")
     
     # Fallback to straight lines
     return [[c[0], c[1]] for c in coords]
+
+
+async def save_route_to_db(cache_key: str, geometry: list) -> bool:
+    """Save a cached route to Oxigraph as RDF."""
+    import json
+    from urllib.parse import quote
+    
+    # Escape the cache_key for URI and geometry as JSON
+    route_uri = f"http://transport.example.org/route/{quote(cache_key, safe='')}"
+    geometry_json = json.dumps(geometry).replace('\\', '\\\\').replace('"', '\\"')
+    
+    # Parse line and direction from cache_key
+    parts = cache_key.split('|', 1)
+    line = parts[0] if len(parts) > 0 else ""
+    direction = parts[1] if len(parts) > 1 else ""
+    
+    update = f"""
+        PREFIX t: <http://transport.example.org/ontology#>
+        INSERT DATA {{
+            <{route_uri}> a t:CachedRoute ;
+                t:hasLine "{line}" ;
+                t:hasDirection "{direction}" ;
+                t:hasGeometry "{geometry_json}" .
+        }}
+    """
+    return await sparql_update(update)
+
+
+async def load_cached_routes_from_db():
+    """Load all cached routes from Oxigraph into memory."""
+    global routed_geometry_cache
+    import json
+    
+    result = await sparql_query("""
+        PREFIX t: <http://transport.example.org/ontology#>
+        SELECT ?line ?direction ?geometry WHERE {
+            ?r a t:CachedRoute ;
+               t:hasLine ?line ;
+               t:hasDirection ?direction ;
+               t:hasGeometry ?geometry .
+        }
+    """)
+    
+    loaded = 0
+    for r in result:
+        line = r.get("line", {}).get("value", "")
+        direction = r.get("direction", {}).get("value", "")
+        geometry_json = r.get("geometry", {}).get("value", "")
+        
+        if line and geometry_json:
+            cache_key = f"{line}|{direction}"
+            try:
+                routed_geometry_cache[cache_key] = json.loads(geometry_json)
+                loaded += 1
+            except json.JSONDecodeError:
+                pass
+    
+    print(f"Loaded {loaded} cached routes from database")
+
+
+async def save_trip_routes_cache_to_db():
+    """Save trip_routes_cache to Oxigraph for fast restarts."""
+    import json
+    
+    if not trip_routes_cache:
+        return False
+    
+    # Serialize the entire cache as JSON
+    cache_json = json.dumps(trip_routes_cache).replace('\\', '\\\\').replace('"', '\\"')
+    
+    # Delete any existing cache entry first
+    await sparql_update("""
+        PREFIX t: <http://transport.example.org/ontology#>
+        DELETE WHERE { ?s a t:TripRoutesCache ; ?p ?o }
+    """)
+    
+    # Insert the new cache
+    update = f"""
+        PREFIX t: <http://transport.example.org/ontology#>
+        INSERT DATA {{
+            <http://transport.example.org/cache/trip_routes> a t:TripRoutesCache ;
+                t:hasData "{cache_json}" .
+        }}
+    """
+    result = await sparql_update(update)
+    if result:
+        print(f"Saved trip_routes_cache to database ({len(trip_routes_cache)} trips)")
+    return result
+
+
+async def load_trip_routes_cache_from_db() -> bool:
+    """Load trip_routes_cache from Oxigraph. Returns True if cache was loaded."""
+    global trip_routes_cache, stops_cache
+    import json
+    
+    result = await sparql_query("""
+        PREFIX t: <http://transport.example.org/ontology#>
+        SELECT ?data WHERE {
+            ?s a t:TripRoutesCache ;
+               t:hasData ?data .
+        }
+    """)
+    
+    if result and result[0].get("data", {}).get("value"):
+        try:
+            cache_json = result[0]["data"]["value"]
+            trip_routes_cache = json.loads(cache_json)
+            print(f"Loaded trip_routes_cache from database ({len(trip_routes_cache)} trips)")
+            
+            # Also populate stops_cache from the trips
+            for trip_id, route in trip_routes_cache.items():
+                for stop in route.get("stops", []):
+                    if stop.get("stop_id") and stop.get("name"):
+                        stops_cache[stop["stop_id"]] = {
+                            "name": stop.get("name", ""),
+                            "lat": stop.get("lat", 0),
+                            "lon": stop.get("lon", 0)
+                        }
+            print(f"Populated stops_cache ({len(stops_cache)} stops)")
+            return True
+        except json.JSONDecodeError as e:
+            print(f"Failed to parse trip_routes_cache: {e}")
+    
+    return False
 
 
 app.add_middleware(
@@ -460,7 +609,8 @@ async def status():
         "oxigraph": {"ready": oxigraph_ok, "port": 3030, "error": None},
         "stationIndex": {"ready": station_count > 0, "stationCount": station_count},
         "departureData": {"loaded": departure_count > 0, "count": departure_count},
-        "allServicesReady": oxigraph_ok and data_loaded
+        "allServicesReady": oxigraph_ok and data_loaded,
+        "preloadProgress": preload_progress
     }
 
 
@@ -871,8 +1021,9 @@ async def get_routed_train_path(line: str, direction: str):
     if len(coords) < 2:
         return {"error": "Not enough valid coordinates"}
     
-    # Get routed geometry from OSRM
-    geometry = await get_route_geometry(coords)
+    # Get routed geometry from BRouter (with caching)
+    cache_key = f"{line}|{direction}"
+    geometry = await get_route_geometry(coords, cache_key)
     
     return {
         "line": line,
@@ -882,27 +1033,175 @@ async def get_routed_train_path(line: str, direction: str):
     }
 
 
+@app.post("/api/prefetch-routes")
+async def prefetch_routes(request: Request):
+    """Priority prefetch routes for given departures (called when station is selected)."""
+    import asyncio
+    
+    body = await request.json()
+    routes_to_prefetch = body.get("routes", [])  # List of {line, direction}
+    
+    if not routes_to_prefetch:
+        return {"status": "no routes to prefetch"}
+    
+    # Limit to first 10 to avoid overload
+    routes_to_prefetch = routes_to_prefetch[:10]
+    
+    async def prefetch_one(route):
+        line = route.get("line", "")
+        direction = route.get("direction", "")
+        cache_key = f"{line}|{direction}"
+        
+        # Skip if already cached
+        if cache_key in routed_geometry_cache:
+            return cache_key, True
+        
+        # Find matching route in trip cache
+        for trip_id, tr in trip_routes_cache.items():
+            if tr.get("line") == line and tr.get("direction") == direction:
+                stops = tr.get("stops", [])
+                coords = [(s["lat"], s["lon"]) for s in stops if s.get("lat") and s.get("lon") and s["lat"] != 0]
+                if len(coords) >= 2:
+                    geometry = await get_route_geometry(coords, cache_key)
+                    if geometry and len(geometry) > 2:
+                        await save_route_to_db(cache_key, geometry)
+                    return cache_key, True
+                break
+        return cache_key, False
+    
+    # Prefetch all routes in parallel (high priority)
+    results = await asyncio.gather(*[prefetch_one(r) for r in routes_to_prefetch])
+    prefetched = sum(1 for _, success in results if success)
+    
+    return {"status": "ok", "prefetched": prefetched, "total": len(routes_to_prefetch)}
+
+
 @app.on_event("startup")
 async def startup():
-    """Auto-load ICE GTFS data if database is empty."""
+    """Load caches on startup - from DB if available, otherwise from GTFS."""
     import asyncio
-    await asyncio.sleep(3)  # Wait for Oxigraph
+    await asyncio.sleep(2)  # Wait for Oxigraph
     
     try:
-        result = await sparql_query("""
-            PREFIX t: <http://transport.example.org/ontology#>
-            SELECT (COUNT(?s) AS ?c) WHERE { ?s a t:TransportStop }
-        """)
-        count = int(result[0].get("c", {}).get("value", 0)) if result else 0
+        print("Checking Oxigraph connection...")
         
-        if count == 0:
-            print("Database empty, loading ICE GTFS data...")
+        # Try to load trip_routes_cache from database (fast restart)
+        cache_loaded = await load_trip_routes_cache_from_db()
+        
+        if not cache_loaded:
+            # No cached data - do full GTFS load
+            print("No cached data found, loading ICE GTFS data...")
             r = await load_gtfs_ice_data()
             print(f"Loaded: {r}")
-        else:
-            print(f"Database has {count} stations")
+            
+            # Save trip_routes_cache for next restart
+            await save_trip_routes_cache_to_db()
+        
+        print("Startup complete!")
+        
+        # Load cached routes from database (persisted across restarts)
+        await load_cached_routes_from_db()
+        
+        # Pre-warm route cache in background (non-blocking)
+        asyncio.create_task(prewarm_route_cache())
+
     except Exception as e:
         print(f"Startup error: {e}")
+
+
+async def warm_caches_from_db():
+    """Warm in-memory caches from existing database data (fast restart)."""
+    global stops_cache, trip_routes_cache
+    
+    # Load stops into cache
+    stops_result = await sparql_query("""
+        PREFIX t: <http://transport.example.org/ontology#>
+        SELECT ?id ?name ?lat ?lon WHERE {
+            ?s a t:TransportStop ;
+               t:hasStopId ?id ;
+               t:hasName ?name .
+            OPTIONAL { ?s t:hasLatitude ?lat ; t:hasLongitude ?lon }
+        }
+    """)
+    for r in stops_result:
+        stop_id = r.get("id", {}).get("value", "")
+        if stop_id:
+            stops_cache[stop_id] = {
+                "name": r.get("name", {}).get("value", ""),
+                "lat": float(r.get("lat", {}).get("value", 0) or 0),
+                "lon": float(r.get("lon", {}).get("value", 0) or 0)
+            }
+    
+    # Load trip routes into cache
+    trips_result = await sparql_query("""
+        PREFIX t: <http://transport.example.org/ontology#>
+        SELECT DISTINCT ?tripId ?line ?direction ?routeType WHERE {
+            ?d a t:TransportDeparture ;
+               t:hasTripId ?tripId ;
+               t:hasLine ?line ;
+               t:hasHeadsign ?direction ;
+               t:hasRouteType ?routeType .
+        } LIMIT 5000
+    """)
+    
+    # For each trip, get stops (simplified - gets all stops for the trip)
+    for r in trips_result:
+        trip_id = r.get("tripId", {}).get("value", "")
+        if trip_id and trip_id not in trip_routes_cache:
+            trip_routes_cache[trip_id] = {
+                "line": r.get("line", {}).get("value", ""),
+                "direction": r.get("direction", {}).get("value", ""),
+                "route_type": r.get("routeType", {}).get("value", ""),
+                "stops": []  # Would need to query stop_times, simplified for speed
+            }
+    
+    print(f"Warmed caches: {len(stops_cache)} stops, {len(trip_routes_cache)} trips")
+
+
+async def prewarm_route_cache():
+    """Pre-compute BRouter routes for all trains (runs in background)."""
+    global preload_progress
+    import asyncio
+    
+    print("Starting route cache pre-warming (background)...")
+    warmed = 0
+    
+    # Count unique routes first to set total
+    seen_routes = set()
+    routes_to_warm = []
+    for trip_id, route in trip_routes_cache.items():
+        cache_key = f"{route.get('line', '')}|{route.get('direction', '')}"
+        if cache_key in seen_routes or cache_key in routed_geometry_cache:
+            continue
+        seen_routes.add(cache_key)
+        
+        stops = route.get("stops", [])
+        coords = [(s["lat"], s["lon"]) for s in stops if s.get("lat") and s.get("lon") and s["lat"] != 0]
+        
+        if len(coords) >= 2:
+            routes_to_warm.append((cache_key, coords))
+    
+    total = len(routes_to_warm)
+    preload_progress = {"current": 0, "total": total, "done": False}
+    
+    # Pre-warm routes
+    for cache_key, coords in routes_to_warm:
+        try:
+            geometry = await get_route_geometry(coords, cache_key)
+            # Save to database for persistence
+            if geometry and len(geometry) > 2:
+                await save_route_to_db(cache_key, geometry)
+            warmed += 1
+            preload_progress["current"] = warmed
+            if warmed % 10 == 0:
+                print(f"Pre-warmed {warmed}/{total} routes...")
+            # Minimal delay to avoid rate limiting
+            await asyncio.sleep(0.1)
+        except Exception as e:
+            print(f"Pre-warm failed for {cache_key}: {e}")
+    
+    preload_progress["done"] = True
+    print(f"Route cache pre-warming complete: {warmed} routes cached")
 
 
 @app.exception_handler(Exception)
