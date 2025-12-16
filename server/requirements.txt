@@ -4,3 +4,4 @@ httpx
 rdflib
 pydantic
 websockets
+morph-kgc
