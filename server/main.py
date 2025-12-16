@@ -19,6 +19,43 @@ from collections import defaultdict
 
 app = FastAPI(title="ICE Transport API", version="2.0.0")
 
+# In-memory storage for trip routes (for visualization)
+# Populated during GTFS load
+trip_routes_cache: dict = {}  # {trip_id: {"stops": [...], "line": str, "direction": str}}
+stops_cache: dict = {}  # {stop_id: {"name": str, "lat": float, "lon": float}}
+route_geometry_cache: dict = {}  # {(start_lat,start_lon,end_lat,end_lon): [[lat,lon], ...]}
+
+# OSRM public demo server for route geometry (not actual rail, but follows geography)
+OSRM_BASE_URL = "https://router.project-osrm.org/route/v1/driving"
+
+async def get_route_geometry(coords: list[tuple[float, float]]) -> list[list[float]]:
+    """
+    Get actual route geometry between a list of coordinates using OSRM.
+    Falls back to straight lines if OSRM fails.
+    """
+    if len(coords) < 2:
+        return [[c[0], c[1]] for c in coords]
+    
+    # Build OSRM URL with all coordinates
+    coord_str = ";".join([f"{lon},{lat}" for lat, lon in coords])
+    url = f"{OSRM_BASE_URL}/{coord_str}?overview=full&geometries=geojson"
+    
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(url)
+            if response.status_code == 200:
+                data = response.json()
+                if data.get("code") == "Ok" and data.get("routes"):
+                    geom = data["routes"][0]["geometry"]["coordinates"]
+                    # OSRM returns [lon, lat], we need [lat, lon]
+                    return [[coord[1], coord[0]] for coord in geom]
+    except Exception as e:
+        print(f"OSRM request failed: {e}")
+    
+    # Fallback to straight lines
+    return [[c[0], c[1]] for c in coords]
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -228,6 +265,47 @@ async def load_gtfs_ice_data():
                 trip_destinations[trip_id] = headsign if headsign else last_stop_name
         
         print(f"Found {len(stops)} ICE stops")
+        
+        # Populate in-memory caches for visualization
+        global trip_routes_cache, stops_cache
+        stops_cache.clear()
+        trip_routes_cache.clear()
+        
+        # Cache stops with coordinates
+        for stop_id, stop_data in stops.items():
+            stops_cache[stop_id] = {
+                "name": stop_data["name"],
+                "lat": float(stop_data["lat"]),
+                "lon": float(stop_data["lon"])
+            }
+        
+        # Cache trip routes (ordered stops with coordinates)
+        for trip_id, st_list in stop_times_by_trip.items():
+            sorted_stops = sorted(st_list, key=lambda x: x["sequence"])
+            trip_info = trips.get(trip_id, {})
+            route_stops = []
+            for st in sorted_stops:
+                stop = stops.get(st["stop_id"], {})
+                if stop:
+                    route_stops.append({
+                        "stop_id": st["stop_id"],
+                        "name": stop.get("name", ""),
+                        "lat": float(stop.get("lat", 0)),
+                        "lon": float(stop.get("lon", 0)),
+                        "arrival": st.get("arrival", ""),
+                        "departure": st.get("departure", ""),
+                        "sequence": st["sequence"]
+                    })
+            
+            if route_stops:
+                trip_routes_cache[trip_id] = {
+                    "stops": route_stops,
+                    "line": trip_info.get("train_name", "ICE"),
+                    "direction": trip_destinations.get(trip_id, ""),
+                    "route_type": trip_info.get("route_type", "ICE")
+                }
+        
+        print(f"Cached {len(trip_routes_cache)} trip routes for visualization")
         
         # Generate SPARQL INSERT - batch for efficiency
         prefix = """PREFIX t: <http://transport.example.org/ontology#>
@@ -628,6 +706,180 @@ async def realtime_vehicles():
 async def load_gtfs():
     """Manually trigger GTFS ICE data loading."""
     return await load_gtfs_ice_data()
+
+
+@app.get("/api/trip/{trip_id}/route")
+async def get_trip_route(trip_id: str):
+    """Get the route for a specific trip (for drawing polylines)."""
+    if trip_id not in trip_routes_cache:
+        return {"error": "Trip not found", "tripId": trip_id}
+    
+    route = trip_routes_cache[trip_id]
+    coordinates = [[s["lat"], s["lon"]] for s in route["stops"] if s["lat"] != 0 and s["lon"] != 0]
+    
+    return {
+        "tripId": trip_id,
+        "line": route["line"],
+        "direction": route["direction"],
+        "routeType": route.get("route_type", "ICE"),
+        "coordinates": coordinates,
+        "stops": [{"name": s["name"], "arrival": s["arrival"], "departure": s["departure"]} for s in route["stops"]]
+    }
+
+
+@app.get("/api/active-trains")
+async def get_active_trains(stationId: Optional[str] = None, stationName: Optional[str] = None):
+    """Get currently active trains with interpolated positions."""
+    from datetime import datetime, timezone, timedelta
+    import math
+    
+    # Get current time in Germany
+    now_utc = datetime.now(timezone.utc)
+    germany_offset = timedelta(hours=1)
+    now_local = now_utc + germany_offset
+    current_time_str = now_local.strftime("%H:%M:%S")
+    
+    def time_to_minutes(time_str: str) -> int:
+        """Convert HH:MM:SS to minutes from midnight."""
+        if not time_str:
+            return 0
+        parts = time_str.split(":")
+        hours = int(parts[0])
+        minutes = int(parts[1]) if len(parts) > 1 else 0
+        return hours * 60 + minutes
+    
+    current_minutes = time_to_minutes(current_time_str)
+    active_trains = []
+    
+    # Find trains that are currently "in motion"
+    # A train is in motion if current time is between departure from one stop and arrival at next
+    for trip_id, route in trip_routes_cache.items():
+        stops = route["stops"]
+        if len(stops) < 2:
+            continue
+        
+        # Check if this trip passes through the selected station
+        if stationId:
+            station_in_route = any(s["stop_id"] == stationId for s in stops)
+            if not station_in_route:
+                continue
+        
+        # Find which segment the train is currently on
+        for i in range(len(stops) - 1):
+            prev_stop = stops[i]
+            next_stop = stops[i + 1]
+            
+            dep_time = prev_stop.get("departure") or prev_stop.get("arrival")
+            arr_time = next_stop.get("arrival") or next_stop.get("departure")
+            
+            if not dep_time or not arr_time:
+                continue
+            
+            dep_minutes = time_to_minutes(dep_time)
+            arr_minutes = time_to_minutes(arr_time)
+            
+            # Handle overnight trips
+            if arr_minutes < dep_minutes:
+                arr_minutes += 24 * 60
+            
+            # Check if train is currently on this segment
+            check_minutes = current_minutes
+            if check_minutes < dep_minutes and dep_minutes > 12 * 60:
+                check_minutes += 24 * 60  # Handle after midnight
+            
+            if dep_minutes <= check_minutes <= arr_minutes:
+                # Calculate interpolated position
+                segment_duration = arr_minutes - dep_minutes
+                if segment_duration > 0:
+                    progress = (check_minutes - dep_minutes) / segment_duration
+                else:
+                    progress = 0.5
+                
+                # Linear interpolation
+                lat = prev_stop["lat"] + (next_stop["lat"] - prev_stop["lat"]) * progress
+                lon = prev_stop["lon"] + (next_stop["lon"] - prev_stop["lon"]) * progress
+                
+                if lat != 0 and lon != 0:
+                    # Build past and future route segments
+                    past_route = []
+                    future_route = []
+                    
+                    # Past route: all stops before current position + current position
+                    for j in range(i + 1):
+                        s = stops[j]
+                        if s["lat"] != 0 and s["lon"] != 0:
+                            past_route.append([s["lat"], s["lon"]])
+                    past_route.append([lat, lon])  # Add current position
+                    
+                    # Future route: current position + all stops after current segment
+                    future_route.append([lat, lon])  # Start from current position
+                    for j in range(i + 1, len(stops)):
+                        s = stops[j]
+                        if s["lat"] != 0 and s["lon"] != 0:
+                            future_route.append([s["lat"], s["lon"]])
+                    
+                    active_trains.append({
+                        "tripId": trip_id,
+                        "line": route["line"],
+                        "direction": route["direction"],
+                        "routeType": route.get("route_type", "ICE"),
+                        "position": [lat, lon],
+                        "progress": round(progress, 2),
+                        "prevStop": prev_stop["name"],
+                        "nextStop": next_stop["name"],
+                        "departureTime": dep_time,
+                        "arrivalTime": arr_time,
+                        "pastRoute": past_route,
+                        "futureRoute": future_route
+                    })
+                break  # Only report one position per train
+    
+    # Limit results
+    return active_trains[:100]
+
+
+@app.get("/api/train-route/{line}/{direction}")
+async def get_routed_train_path(line: str, direction: str):
+    """
+    Get OSRM-routed geometry for a specific train's route.
+    Returns actual geographic path instead of straight lines between stations.
+    """
+    from urllib.parse import unquote
+    line = unquote(line)
+    direction = unquote(direction)
+    
+    # Find a matching train in the cache
+    matching_route = None
+    for trip_id, route in trip_routes_cache.items():
+        if route.get("line") == line and route.get("direction") == direction:
+            matching_route = route
+            break
+    
+    if not matching_route:
+        return {"error": "Train not found", "line": line, "direction": direction}
+    
+    stops = matching_route.get("stops", [])
+    if len(stops) < 2:
+        return {"error": "Not enough stops", "line": line}
+    
+    # Get station coordinates
+    coords = []
+    for stop in stops:
+        if stop.get("lat") and stop.get("lon") and stop["lat"] != 0 and stop["lon"] != 0:
+            coords.append((stop["lat"], stop["lon"]))
+    
+    if len(coords) < 2:
+        return {"error": "Not enough valid coordinates"}
+    
+    # Get routed geometry from OSRM
+    geometry = await get_route_geometry(coords)
+    
+    return {
+        "line": line,
+        "direction": direction,
+        "geometry": geometry,
+        "stops": [{"name": s.get("name", ""), "lat": s.get("lat"), "lon": s.get("lon")} for s in stops if s.get("lat")]
+    }
 
 
 @app.on_event("startup")

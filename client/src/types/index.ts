@@ -16,6 +16,33 @@ export interface Departure {
     date?: string;  // YYYYMMDD
     datetime?: string; // YYYYMMDDTHH:MM:SS
     platform?: string;
+    tripId?: string;  // Added for route visualization
+}
+
+// Trip route types for visualization
+export interface TripRoute {
+    tripId: string;
+    line: string;
+    direction: string;
+    routeType: string;
+    coordinates: [number, number][];
+    stops: { name: string; arrival: string; departure: string }[];
+}
+
+// Active train with interpolated position
+export interface ActiveTrain {
+    tripId: string;
+    line: string;
+    direction: string;
+    routeType: string;
+    position: [number, number];
+    progress: number;
+    prevStop: string;
+    nextStop: string;
+    departureTime: string;
+    arrivalTime: string;
+    pastRoute?: [number, number][];
+    futureRoute?: [number, number][];
 }
 
 // Service status types
@@ -57,4 +84,11 @@ export interface GtfsStats {
 export interface MapRef {
     setView: (center: [number, number], zoom: number) => void;
     addStationMarker: (station: Station) => void;
+    drawRoute: (coordinates: [number, number][], color?: string) => void;
+    addTrainMarkers: (trains: ActiveTrain[], onTrainClick?: (line: string, direction: string) => void) => void;
+    showRouteForTrain: (pastRoute?: [number, number][], futureRoute?: [number, number][]) => void;
+    showRoutedGeometry: (geometry: [number, number][], trainInfo?: { position: [number, number], line: string, direction: string }) => void;
+    hideRoute: () => void;
+    clearTrainLayers: () => void;
+    dimBackground: (dim: boolean, highlightTrainId?: { line: string, direction: string }) => void;
 }

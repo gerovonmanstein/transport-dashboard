@@ -48,9 +48,29 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
     const railwayLayerRef = useRef<L.TileLayer | null>(null)
     const stationsLoadedRef = useRef(false)
 
+    // Train visualization layers
+    const routeLayersRef = useRef<L.Polyline[]>([])
+    const trainMarkersRef = useRef<L.Marker[]>([])
+
     // Keep track of latest onStationSelect callback
     const onStationSelectRef = useRef(onStationSelect)
     useEffect(() => { onStationSelectRef.current = onStationSelect }, [onStationSelect])
+
+    // Create train icon - very small dot, blue to differentiate from red stations
+    const createTrainIcon = (routeType: string) => {
+        const color = routeType === 'ICE' ? '#1e40af' : (routeType === 'IC' || routeType === 'EC' ? '#0369a1' : '#0284c7')
+        const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12">
+          <circle cx="6" cy="6" r="5" fill="${color}" stroke="#ffffff" stroke-width="1.5"/>
+        </svg>
+      `
+        return L.divIcon({
+            html: svg,
+            className: 'train-marker',
+            iconSize: [12, 12],
+            iconAnchor: [6, 6]
+        })
+    }
 
     useImperativeHandle(ref, () => ({
         setView: (center: [number, number], zoom: number) => mapRef.current?.setView(center, zoom),
@@ -75,6 +95,209 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
                     opacity: 0.9,
                     className: 'station-tooltip'
                 })
+        },
+        drawRoute: (coordinates: [number, number][], color: string = '#ec0016') => {
+            if (!mapRef.current || coordinates.length < 2) return
+
+            const polyline = L.polyline(coordinates, {
+                color: color,
+                weight: 4,
+                opacity: 0.7,
+                dashArray: '10, 5',
+                className: 'route-line'
+            }).addTo(mapRef.current)
+
+            routeLayersRef.current.push(polyline)
+        },
+        addTrainMarkers: (trains: Array<{
+            tripId: string;
+            line: string;
+            direction: string;
+            routeType: string;
+            position: [number, number];
+            nextStop: string;
+            pastRoute?: [number, number][];
+            futureRoute?: [number, number][];
+        }>, onTrainClick?: (line: string, direction: string) => void) => {
+            if (!mapRef.current) return
+
+            // Clear existing train markers
+            trainMarkersRef.current.forEach(m => mapRef.current?.removeLayer(m))
+            trainMarkersRef.current = []
+
+            trains.forEach(train => {
+                if (!mapRef.current || !train.position[0] || !train.position[1]) return
+
+                // Add train marker with click handler
+                const marker = L.marker(train.position, {
+                    icon: createTrainIcon(train.routeType),
+                    zIndexOffset: 500
+                })
+                    .bindTooltip(`${train.line} → ${train.direction}<br/>Next: ${train.nextStop}`, {
+                        direction: 'top',
+                        offset: [0, -8],
+                        opacity: 0.95,
+                        className: 'train-tooltip'
+                    })
+                    .on('click', () => {
+                        if (onTrainClick) onTrainClick(train.line, train.direction)
+                    });
+
+                // Attach identity to marker for highlighting
+                (marker as any).trainIdentity = `${train.line}|${train.direction}`;
+
+                marker.addTo(mapRef.current)
+                trainMarkersRef.current.push(marker)
+            })
+        },
+        showRouteForTrain: (pastRoute?: [number, number][], futureRoute?: [number, number][]) => {
+            if (!mapRef.current) return
+
+            // Clear existing route lines
+            routeLayersRef.current.forEach(l => mapRef.current?.removeLayer(l))
+            routeLayersRef.current = []
+
+            // Draw past route (faded - already traveled)
+            if (pastRoute && pastRoute.length >= 2) {
+                const pastLine = L.polyline(pastRoute, {
+                    color: '#ec0016',
+                    weight: 3,
+                    opacity: 0.3,
+                    className: 'route-past'
+                }).addTo(mapRef.current)
+                routeLayersRef.current.push(pastLine)
+            }
+
+            // Draw future route (bold - yet to travel)
+            if (futureRoute && futureRoute.length >= 2) {
+                const futureLine = L.polyline(futureRoute, {
+                    color: '#ec0016',
+                    weight: 5,
+                    opacity: 0.9,
+                    className: 'route-future'
+                }).addTo(mapRef.current)
+                routeLayersRef.current.push(futureLine)
+            }
+        },
+        showRoutedGeometry: (geometry: [number, number][], trainInfo?: { position: [number, number], line: string, direction: string }) => {
+            if (!mapRef.current) return
+
+            // Clear existing route lines
+            routeLayersRef.current.forEach(l => mapRef.current?.removeLayer(l))
+            routeLayersRef.current = []
+
+            if (geometry && geometry.length >= 2) {
+                let pastGeo = geometry;
+                let futureGeo: [number, number][] = [];
+
+                // If train info provided, snap marker and split geometry
+                if (trainInfo) {
+                    let closestIdx = 0;
+                    let minDist = Infinity;
+                    const { position, line, direction } = trainInfo;
+                    let closestPt: [number, number] = position;
+
+                    // Find closest point on geometry to train position
+                    geometry.forEach((pt, idx) => {
+                        const d = Math.pow(pt[0] - position[0], 2) + Math.pow(pt[1] - position[1], 2);
+                        if (d < minDist) {
+                            minDist = d;
+                            closestIdx = idx;
+                            closestPt = pt;
+                        }
+                    });
+
+                    // Snap the train marker to this point
+                    const marker = trainMarkersRef.current.find(m => (m as any).trainIdentity === `${line}|${direction}`);
+                    if (marker) {
+                        marker.setLatLng(closestPt);
+                    }
+
+                    // Split - ensure overlap at the split point for continuity
+                    // Note: If we just use the closest point index, it might result in a jump. 
+                    // But with OSRM points being dense, closest point is good enough.
+                    pastGeo = geometry.slice(0, closestIdx + 1);
+                    futureGeo = geometry.slice(closestIdx);
+                }
+
+                // Draw past segment (faded)
+                if (pastGeo.length >= 2) {
+                    const pastLine = L.polyline(pastGeo, {
+                        color: '#ec0016',
+                        weight: 3,
+                        opacity: 0.3,
+                        className: 'route-past'
+                    }).addTo(mapRef.current)
+                    routeLayersRef.current.push(pastLine)
+                }
+
+                // Draw future segment (bold)
+                if (futureGeo.length >= 2) {
+                    const futureLine = L.polyline(futureGeo, {
+                        color: '#ec0016',
+                        weight: 5,
+                        opacity: 0.9,
+                        className: 'route-future'
+                    }).addTo(mapRef.current)
+                    routeLayersRef.current.push(futureLine)
+                } else if (!trainInfo) {
+                    // Fallback to full bold if no split
+                    const routeLine = L.polyline(geometry, {
+                        color: '#ec0016',
+                        weight: 5,
+                        opacity: 0.9,
+                        className: 'route-line'
+                    }).addTo(mapRef.current)
+                    routeLayersRef.current.push(routeLine)
+                }
+            }
+        },
+        hideRoute: () => {
+            if (!mapRef.current) return
+            routeLayersRef.current.forEach(l => mapRef.current?.removeLayer(l))
+            routeLayersRef.current = []
+        },
+        clearTrainLayers: () => {
+            if (!mapRef.current) return
+
+            // Clear route lines
+            routeLayersRef.current.forEach(l => mapRef.current?.removeLayer(l))
+            routeLayersRef.current = []
+
+            // Clear train markers
+            trainMarkersRef.current.forEach(m => mapRef.current?.removeLayer(m))
+            trainMarkersRef.current = []
+        },
+        dimBackground: (dim: boolean, highlightTrainId?: { line: string, direction: string }) => {
+            // Dim the OpenRailwayMap overlay
+            if (railwayLayerRef.current) {
+                railwayLayerRef.current.setOpacity(dim ? 0.2 : 1)
+            }
+            // Dim the base layer
+            if (baseLayerRef.current) {
+                baseLayerRef.current.setOpacity(dim ? 0.4 : 1)
+            }
+            // Dim station markers
+            stationMarkersRef.current.forEach(marker => {
+                const el = marker.getElement()
+                if (el) el.style.opacity = dim ? '0.3' : '1'
+            })
+            // Dim train markers - exclude the highlighted one
+            trainMarkersRef.current.forEach(marker => {
+                const el = marker.getElement()
+                if (el) {
+                    const id = (marker as any).trainIdentity;
+                    const isHighlighted = highlightTrainId && id === `${highlightTrainId.line}|${highlightTrainId.direction}`;
+
+                    // Highlighted train gets opacity 1, others get 0.4 if dim is true
+                    if (dim) {
+                        el.style.opacity = isHighlighted ? '1' : '0.4';
+                        // Optionally scale up highlighted marker? Leaflet markers don't scale easily via CSS transform on icon div
+                    } else {
+                        el.style.opacity = '1';
+                    }
+                }
+            })
         }
     }))
 

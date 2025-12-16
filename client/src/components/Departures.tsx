@@ -9,6 +9,10 @@ interface Props {
     loadingMore?: boolean
     onLoadMore?: () => void
     darkMode?: boolean
+    onDepartureHover?: (line: string, direction: string) => void
+    onDepartureLeave?: () => void
+    onDepartureClick?: (line: string, direction: string) => void
+    lockedDeparture?: { line: string; direction: string } | null
 }
 
 const formatTime = (time?: string): string => {
@@ -26,7 +30,7 @@ const TRAIN_COLORS: Record<string, { bg: string; text: string }> = {
     'EC': { bg: '#ec0016', text: '#ffffff' },
 }
 
-export default function Departures({ departures, selectedStation, loading, hasMore, loadingMore, onLoadMore, darkMode = false }: Props) {
+export default function Departures({ departures, selectedStation, loading, hasMore, loadingMore, onLoadMore, darkMode = false, onDepartureHover, onDepartureLeave, onDepartureClick, lockedDeparture }: Props) {
     // Dark mode color scheme
     const theme = {
         bg: darkMode ? '#1f2937' : '#ffffff',
@@ -157,12 +161,32 @@ export default function Departures({ departures, selectedStation, loading, hasMo
                                 display: 'flex',
                                 alignItems: 'stretch',
                                 borderBottom: `1px solid ${theme.border}`,
-                                background: theme.bg,
-                                transition: 'background 0.15s ease',
+                                borderLeft: lockedDeparture?.line === dep.line && lockedDeparture?.direction === dep.direction
+                                    ? '4px solid #ec0016'
+                                    : '4px solid transparent',
+                                background: lockedDeparture?.line === dep.line && lockedDeparture?.direction === dep.direction
+                                    ? (darkMode ? '#374151' : '#fff5f5')
+                                    : theme.bg,
+                                transition: 'all 0.15s ease',
                                 cursor: 'pointer'
                             }}
-                            onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.background = theme.bgHover }}
-                            onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.background = theme.bg }}
+                            onClick={() => {
+                                if (dep.line && dep.direction && onDepartureClick) {
+                                    onDepartureClick(dep.line, dep.direction);
+                                }
+                            }}
+                            onMouseEnter={(e) => {
+                                if (!(lockedDeparture?.line === dep.line && lockedDeparture?.direction === dep.direction)) {
+                                    (e.currentTarget as HTMLDivElement).style.background = theme.bgHover;
+                                }
+                                if (dep.line && dep.direction && onDepartureHover) onDepartureHover(dep.line, dep.direction);
+                            }}
+                            onMouseLeave={(e) => {
+                                if (!(lockedDeparture?.line === dep.line && lockedDeparture?.direction === dep.direction)) {
+                                    (e.currentTarget as HTMLDivElement).style.background = theme.bg;
+                                }
+                                if (onDepartureLeave) onDepartureLeave();
+                            }}
                         >
                             {/* Time - Large and Bold */}
                             <div style={{

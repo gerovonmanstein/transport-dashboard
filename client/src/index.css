@@ -207,3 +207,59 @@ body {
 .dark-mode .leaflet-control-zoom a:hover {
   background-color: rgba(55, 65, 81, 0.9) !important;
 }
+
+/* Train Visualization */
+.train-marker {
+  background: transparent !important;
+  border: none !important;
+}
+
+.train-marker svg {
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));
+  animation: trainPulse 2s ease-in-out infinite;
+}
+
+@keyframes trainPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.1); }
+}
+
+.route-line {
+  animation: routeDash 1s linear infinite;
+}
+
+@keyframes routeDash {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+
+.train-tooltip {
+  font-weight: 500;
+  font-size: 12px;
+  background: rgba(236, 0, 22, 0.95) !important;
+  color: white !important;
+  border: none !important;
+  border-radius: 6px !important;
+  padding: 6px 10px !important;
+}
+
+.train-tooltip::before {
+  border-top-color: rgba(236, 0, 22, 0.95) !important;
+}
+
+.station-tooltip {
+  font-weight: 600;
+  font-size: 13px;
+  background: rgba(31, 41, 55, 0.95) !important;
+  color: white !important;
+  border: none !important;
+  border-radius: 6px !important;
+  padding: 6px 12px !important;
+}
+
+/* Leaflet polyline styling - animate the dash */
+.leaflet-interactive.route-line {
+  stroke-dasharray: 10, 5;
+  stroke-linecap: round;
+}
