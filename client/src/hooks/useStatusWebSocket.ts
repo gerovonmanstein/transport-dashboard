@@ -12,7 +12,8 @@ export function useStatusWebSocket() {
         if (!mountedRef.current) return;
 
         // Use relative path - nginx will proxy this
-        const wsUrl = `ws://${window.location.host}/ws/status`;
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${protocol}//${window.location.host}/ws/status`;
 
         try {
             const ws = new WebSocket(wsUrl);
@@ -53,11 +54,42 @@ export function useStatusWebSocket() {
         }
     }, []);
 
+    // Polling fallback function
+    const fetchStatusHTTP = useCallback(async () => {
+        try {
+            const [statusRes, statsRes] = await Promise.all([
+                fetch('/api/status'),
+                fetch('/api/gtfs-stats')
+            ]);
+
+            if (statusRes.ok && statsRes.ok) {
+                const statusData = await statusRes.json();
+                const statsData = await statsRes.json();
+                setStatus({
+                    ...statusData,
+                    gtfsStats: statsData
+                });
+            }
+        } catch (e) {
+            console.error('[HTTP] Failed to fetch status:', e);
+        }
+    }, []);
+
     useEffect(() => {
         mountedRef.current = true;
 
-        // Connect WebSocket for live updates (no initial HTTP fetch needed)
+        // Initial fetch via HTTP (in case WS fails or is slow)
+        fetchStatusHTTP();
+
+        // Connect WebSocket
         connect();
+
+        // Fallback polling every 5 seconds if WS is not connected
+        const pollInterval = setInterval(() => {
+            if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+                fetchStatusHTTP();
+            }
+        }, 5000);
 
         return () => {
             mountedRef.current = false;
@@ -67,8 +99,9 @@ export function useStatusWebSocket() {
             if (reconnectTimeoutRef.current) {
                 clearTimeout(reconnectTimeoutRef.current);
             }
+            clearInterval(pollInterval);
         };
-    }, [connect]);
+    }, [connect, fetchStatusHTTP]);
 
     return { status, isConnected };
 }

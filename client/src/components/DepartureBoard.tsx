@@ -29,7 +29,7 @@ export default function DepartureBoard({ stationId, stationName, onClose }: Prop
             setError(null);
             try {
                 // API Call to Spring Boot Backend
-                const response = await axios.get(`http://localhost:8080/api/station/${stationId}/departures`);
+                const response = await axios.get(`/api/station/${stationId}/departures`);
                 // Adapt response to interface
                 const data = response.data.map((d: any) => ({
                     line: d.line || d.routeShortName,

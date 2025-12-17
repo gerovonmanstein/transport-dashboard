@@ -444,6 +444,7 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
     }, [])
 
     const updateMapLayers = () => {
+        console.log('[Map] Updating layers - Version: CartoDB Fix 2.0');
         if (!mapRef.current) return
 
         if (baseLayerRef.current) {
@@ -458,11 +459,10 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
         if (mapType === 'railway') {
             // Railway mode
             if (darkMode) {
-                // ORIGINAL WORKING: dark_all at 0.6 opacity as base, then railway overlay
-                baseLayerRef.current = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-                    attribution: '© OpenStreetMap contributors',
-                    maxZoom: 19,
-                    opacity: 0.6
+                // Esri World Dark Gray Canvas - visible dark theme, no API key needed
+                baseLayerRef.current = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+                    attribution: '© Esri, HERE, Garmin',
+                    maxZoom: 16
                 })
                 baseLayerRef.current.addTo(mapRef.current)
             } else {
@@ -482,10 +482,10 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
         } else {
             // Street mode
             if (darkMode) {
-                // FIX: Use Stadia Alidade Smooth Dark - a visible dark theme
-                baseLayerRef.current = L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png', {
-                    attribution: '© OpenStreetMap contributors, © Stadia Maps',
-                    maxZoom: 19
+                // Esri World Dark Gray Canvas - visible dark theme, free
+                baseLayerRef.current = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+                    attribution: '© Esri, HERE, Garmin',
+                    maxZoom: 16
                 })
             } else {
                 baseLayerRef.current = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
