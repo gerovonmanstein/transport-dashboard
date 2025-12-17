@@ -1,4 +1,48 @@
-# Transport Knowledge Graph Dashboard
+# 🚄 Transport Knowledge Graph Dashboard
+
+> Real-time train departures across Germany, powered by semantic web technology
+
+---
+
+## 🎯 Project Vision & Roadmap
+
+Building the ultimate German rail information platform with live tracking, delay predictions, and smooth map animations.
+
+### Current Progress
+
+| Feature | Status | Progress |
+|---------|--------|----------|
+| 🗺️ **Interactive Map** | ✅ Complete | ![100%](https://progress-bar.xyz/100/?width=120) |
+| 🚉 **Station Search** | ✅ Complete | ![100%](https://progress-bar.xyz/100/?width=120) |
+| 📋 **Departure Boards** | ✅ Complete | ![100%](https://progress-bar.xyz/100/?width=120) |
+| 🌓 **Dark Mode** | ✅ Complete | ![100%](https://progress-bar.xyz/100/?width=120) |
+| 🔄 **WebSocket Updates** | ✅ Complete | ![100%](https://progress-bar.xyz/100/?width=120) |
+| 🧠 **RDF Knowledge Graph** | ✅ Complete | ![100%](https://progress-bar.xyz/100/?width=120) |
+| 🛤️ **Route Visualization** | 🔨 In Progress | ![60%](https://progress-bar.xyz/60/?width=120) |
+| 🚆 **Live Train Positions** | 📋 Planned | ![10%](https://progress-bar.xyz/10/?width=120) |
+| ⏱️ **Delay Predictions** | 📋 Planned | ![0%](https://progress-bar.xyz/0/?width=120) |
+| 🚃 **Regional Trains** | 💡 Future | ![0%](https://progress-bar.xyz/0/?width=120) |
+
+### Phase Overview
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  PHASE 1 ✅              PHASE 2 🔨              PHASE 3 📋                 │
+│  Foundation              Live Data               Intelligence              │
+├─────────────────────────────────────────────────────────────────────────────┤
+│  ✓ GTFS Data Pipeline    ◐ Route Geometry        ○ Live Train API          │
+│  ✓ RDF Triple Store      ◐ Train Animation       ○ Delay History DB        │
+│  ✓ Station Search        ○ Real-time Position    ○ ML Delay Prediction     │
+│  ✓ Departure Boards      ○ Live Delay Updates    ○ Route Planning          │
+│  ✓ Map + Dark Mode                               ○ Regional Train Support  │
+└─────────────────────────────────────────────────────────────────────────────┘
+      ████████████████           ██████░░░░░░░░░░         ░░░░░░░░░░░░░░░░░
+           100%                       40%                       0%
+```
+
+---
+
+## ⚡ Quick Start
 
 A containerized application for exploring ICE/IC/EC train departures across Germany, powered by a semantic knowledge graph.
 
