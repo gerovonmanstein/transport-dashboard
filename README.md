@@ -1,6 +1,38 @@
 # Transport Knowledge Graph Dashboard
 
-A containerized application for exploring ICE/IC/EC train departures across Germany, powered by a semantic knowledge graph.
+**Real-time train departure information for Germany, powered by semantic web technology.**
+
+---
+
+## Project Roadmap
+
+A high-performance platform for visualizing train departures with live data integration, animated train tracking, and intelligent delay predictions.
+
+### Development Status
+
+| Component | Status | Completion |
+|-----------|--------|------------|
+| Interactive Map | Complete | ![100%](https://progress-bar.xyz/100/?width=100&color=2563eb) |
+| Station Search | Complete | ![100%](https://progress-bar.xyz/100/?width=100&color=2563eb) |
+| Departure Boards | Complete | ![100%](https://progress-bar.xyz/100/?width=100&color=2563eb) |
+| Dark Mode | Complete | ![100%](https://progress-bar.xyz/100/?width=100&color=2563eb) |
+| WebSocket Updates | Complete | ![100%](https://progress-bar.xyz/100/?width=100&color=2563eb) |
+| RDF Knowledge Graph | Complete | ![100%](https://progress-bar.xyz/100/?width=100&color=2563eb) |
+| Route Visualization | In Progress | ![60%](https://progress-bar.xyz/60/?width=100&color=f59e0b) |
+| Live Train Positions | Planned | ![10%](https://progress-bar.xyz/10/?width=100&color=6b7280) |
+| Delay Predictions | Planned | ![0%](https://progress-bar.xyz/0/?width=100&color=6b7280) |
+| Regional Train Support | Future | ![0%](https://progress-bar.xyz/0/?width=100&color=6b7280) |
+
+### Phase Overview
+
+| Phase | Focus | Status |
+|-------|-------|--------|
+| **Phase 1** | Foundation — GTFS pipeline, RDF storage, UI components | **Complete** |
+| **Phase 2** | Live Data — Route geometry, train animations, real-time positions | *In Progress* |
+| **Phase 3** | Intelligence — Delay prediction, route planning, regional trains | Planned |
+
+---
+
 
 ## Quick Start
 
