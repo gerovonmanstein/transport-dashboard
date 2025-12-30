@@ -27,21 +27,9 @@ services:
       context: ./client
       dockerfile: Dockerfile
     container_name: transport-client
-    expose:
-      - "80"
-    depends_on:
-      - server
-    restart: unless-stopped
-
-  gateway:
-    image: nginx:alpine
-    container_name: transport-gateway
     ports:
-      - "3000:80"
-    volumes:
-      - ./gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - "3005:80"
     depends_on:
-      - client
       - server
     restart: unless-stopped
 
