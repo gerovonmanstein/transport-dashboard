@@ -28,7 +28,7 @@ services:
       dockerfile: Dockerfile
     container_name: transport-client
     ports:
-      - "3005:80"
+      - "3000:80"
     depends_on:
       - server
     restart: unless-stopped

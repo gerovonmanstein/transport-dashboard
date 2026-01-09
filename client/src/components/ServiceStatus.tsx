@@ -214,6 +214,29 @@ export default function ServiceStatus({ darkMode, status }: Props) {
                         <StatCard value={gtfsStats.routes} label="Routes" />
                         <StatCard value={gtfsStats.departures > 1000 ? `${Math.round(gtfsStats.departures / 1000)}K` : gtfsStats.departures} label="Departures" />
                     </div>
+                    {/* Real-time Data Stats */}
+                    {status.realtimeData && status.realtimeData.active && (
+                        <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
+                            <div style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                padding: '14px 8px',
+                                background: theme.card,
+                                border: `1px solid ${theme.cardBorder}`,
+                                borderRadius: '10px',
+                                flex: 1,
+                                minWidth: '70px',
+                            }}>
+                                <div style={{ fontSize: '20px', fontWeight: 700, color: theme.accent }}>
+                                    {status.realtimeData.entries.toLocaleString()}
+                                </div>
+                                <div style={{ fontSize: '11px', color: theme.textMuted, textTransform: 'uppercase', letterSpacing: '0.5px', marginTop: '4px' }}>
+                                    Active Delays
+                                </div>
+                            </div>
+                        </div>
+                    )}
 
                     {/* Route Preload Progress */}
                     {status.preloadProgress && status.preloadProgress.total > 0 && (

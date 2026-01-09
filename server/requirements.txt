@@ -1,7 +1,7 @@
 fastapi
 uvicorn
 httpx
-rdflib
 pydantic
 websockets
 morph-kgc
+gtfs-realtime-bindings

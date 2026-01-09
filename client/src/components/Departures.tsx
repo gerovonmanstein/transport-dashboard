@@ -207,7 +207,37 @@ export default function Departures({ departures, selectedStation, loading, hasMo
                                     }}>
                                         {formatTime(dep.plannedTime)}
                                     </span>
-                                    {dep.date && (
+                                    {/* Delay indicator */}
+                                    {dep.delay !== undefined && dep.delay !== null ? (
+                                        dep.delay === 0 ? (
+                                            <span style={{
+                                                fontSize: '11px',
+                                                fontWeight: 600,
+                                                color: '#16a34a',
+                                                marginTop: '3px',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: '2px'
+                                            }}>
+                                                ✓ On time
+                                            </span>
+                                        ) : (
+                                            <span style={{
+                                                fontSize: '11px',
+                                                fontWeight: 700,
+                                                color: '#ffffff',
+                                                marginTop: '3px',
+                                                background: '#dc2626',
+                                                padding: '2px 6px',
+                                                borderRadius: '4px',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: '2px'
+                                            }}>
+                                                +{dep.delay} min
+                                            </span>
+                                        )
+                                    ) : dep.date && (
                                         <span style={{
                                             fontSize: '11px',
                                             color: theme.textSecondary,

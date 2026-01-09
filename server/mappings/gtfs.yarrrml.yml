@@ -5,7 +5,7 @@ prefixes:
 mappings:
   stops:
     sources:
-      - ['stops.csv~csv']
+      - ['data/stops.csv~csv']
     s: http://transport.example.org/stop/$(stop_id)
     po:
       - [a, t:TransportStop]
@@ -16,7 +16,7 @@ mappings:
 
   departures:
     sources:
-      - ['departures.csv~csv']
+      - ['data/departures.csv~csv']
     s: http://transport.example.org/departure/$(id)
     po:
       - [a, t:TransportDeparture]

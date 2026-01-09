@@ -17,6 +17,7 @@ export interface Departure {
     datetime?: string; // YYYYMMDDTHH:MM:SS
     platform?: string;
     tripId?: string;  // Added for route visualization
+    delay?: number | null;  // Real-time delay in minutes
 }
 
 // Trip route types for visualization
@@ -43,6 +44,7 @@ export interface ActiveTrain {
     arrivalTime: string;
     pastRoute?: [number, number][];
     futureRoute?: [number, number][];
+    delay?: number | null;  // Real-time delay in minutes
 }
 
 // Service status types
@@ -69,6 +71,7 @@ export interface Status {
     oxigraph?: ServiceInfo;
     stationIndex?: StationIndexInfo;
     departureData?: DepartureDataInfo;
+    realtimeData?: { active: boolean; entries: number };
     allServicesReady: boolean;
     gtfsStats?: GtfsStats;
     preloadProgress?: { current: number; total: number; done: boolean };
