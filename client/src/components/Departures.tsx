@@ -20,7 +20,20 @@ const formatTime = (time?: string): string => {
     // Remove seconds if present (04:38:00 -> 04:38)
     const cleaned = time.replace(/:\d{2}$/, '')
     const parts = cleaned.split(':')
-    return parts.length >= 2 ? `${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}` : time
+
+    if (parts.length >= 2) {
+        let hours = parseInt(parts[0])
+        const minutes = parts[1].padStart(2, '0')
+
+        // Handle GTFS times past midnight (e.g., 25:00, 29:48)
+        if (hours >= 24) {
+            hours = hours % 24
+        }
+
+        return `${hours.toString().padStart(2, '0')}:${minutes}`
+    }
+
+    return time
 }
 
 // DB Bahnhof.de style colors

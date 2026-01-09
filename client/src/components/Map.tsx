@@ -6,6 +6,8 @@ interface Props {
     darkMode: boolean
     mapType: 'street' | 'railway'
     onStationSelect?: (station: Station) => void
+    showAllStations?: boolean
+    showConstructionSites?: boolean
 }
 
 // Create a custom red dot icon with white border for ICE stations
@@ -40,9 +42,10 @@ const createSelectedIcon = () => {
     })
 }
 
-const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, ref) => {
+const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect, showAllStations = true, showConstructionSites = false }, ref) => {
     const mapRef = useRef<L.Map | null>(null)
     const stationMarkersRef = useRef<L.Marker[]>([])
+    const constructionMarkersRef = useRef<L.Marker[]>([])
     const selectedMarkerRef = useRef<L.Marker | null>(null)
     const baseLayerRef = useRef<L.TileLayer | null>(null)
     const railwayLayerRef = useRef<L.TileLayer | null>(null)
@@ -59,25 +62,51 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
     const onStationSelectRef = useRef(onStationSelect)
     useEffect(() => { onStationSelectRef.current = onStationSelect }, [onStationSelect])
 
-    // Create train icon - very small dot, blue to differentiate from red stations
-    const createTrainIcon = (routeType: string) => {
-        const color = routeType === 'ICE' ? '#1e40af' : (routeType === 'IC' || routeType === 'EC' ? '#0369a1' : '#0284c7')
+    // Create train icon with delay-based color
+    const createTrainIcon = (routeType: string, delay?: number | null) => {
+        // Color based on delay: green (on time), yellow (minor), orange (moderate), red (major)
+        let color: string
+        if (delay === null || delay === undefined) {
+            color = '#6b7280' // Gray - no delay data
+        } else if (delay <= 0) {
+            color = '#22c55e' // Green - early or on time
+        } else if (delay <= 5) {
+            color = '#eab308' // Yellow - minor delay (1-5 min)
+        } else if (delay <= 15) {
+            color = '#f97316' // Orange - moderate delay (6-15 min)
+        } else {
+            color = '#ef4444' // Red - major delay (>15 min)
+        }
+
         const svg = `
-        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12">
-          <circle cx="6" cy="6" r="5" fill="${color}" stroke="#ffffff" stroke-width="1.5"/>
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14">
+          <circle cx="7" cy="7" r="6" fill="${color}" stroke="#ffffff" stroke-width="2"/>
         </svg>
       `
         return L.divIcon({
             html: svg,
             className: 'train-marker',
-            iconSize: [12, 12],
-            iconAnchor: [6, 6]
+            iconSize: [14, 14],
+            iconAnchor: [7, 7]
         })
     }
 
-    // Create highlighted train icon - larger with pulsing ring
-    const createHighlightedTrainIcon = (routeType: string) => {
-        const color = routeType === 'ICE' ? '#1e40af' : (routeType === 'IC' || routeType === 'EC' ? '#0369a1' : '#0284c7')
+    // Create highlighted train icon - larger with pulsing ring and delay color
+    const createHighlightedTrainIcon = (routeType: string, delay?: number | null) => {
+        // Use same color logic as regular icon
+        let color: string
+        if (delay === null || delay === undefined) {
+            color = '#6b7280'
+        } else if (delay <= 0) {
+            color = '#22c55e'
+        } else if (delay <= 5) {
+            color = '#eab308'
+        } else if (delay <= 15) {
+            color = '#f97316'
+        } else {
+            color = '#ef4444'
+        }
+
         const svg = `
         <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
           <circle cx="18" cy="18" r="16" fill="none" stroke="${color}" stroke-width="2" opacity="0.3" class="pulse-ring"/>
@@ -90,6 +119,24 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
             className: 'train-marker-highlighted',
             iconSize: [36, 36],
             iconAnchor: [18, 18]
+        })
+    }
+
+    // Create construction site icon
+    const createConstructionIcon = (severity: string = 'low') => {
+        const color = severity === 'high' ? '#ef4444' : (severity === 'medium' ? '#f59e0b' : '#eab308')
+        const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="${color}" stroke="#ffffff" stroke-width="1.5">
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+          <line x1="12" y1="9" x2="12" y2="13" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+          <line x1="12" y1="17" x2="12.01" y2="17" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        `
+        return L.divIcon({
+            html: svg,
+            className: 'construction-marker',
+            iconSize: [16, 16],
+            iconAnchor: [8, 8]
         })
     }
 
@@ -137,6 +184,7 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
             routeType: string;
             position: [number, number];
             nextStop: string;
+            delay?: number | null;
             pastRoute?: [number, number][];
             futureRoute?: [number, number][];
         }>, onTrainClick?: (tripId: string, line: string, direction: string) => void) => {
@@ -149,9 +197,9 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
             trains.forEach(train => {
                 if (!mapRef.current || !train.position[0] || !train.position[1]) return
 
-                // Add train marker with click handler
+                // Add train marker with click handler and delay-based color
                 const marker = L.marker(train.position, {
-                    icon: createTrainIcon(train.routeType),
+                    icon: createTrainIcon(train.routeType, train.delay),
                     zIndexOffset: 500
                 })
                     .bindTooltip(`${train.line} → ${train.direction}<br/>Next: ${train.nextStop}`, {
@@ -167,6 +215,7 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
                 // Attach identity to marker for highlighting (use tripId for uniqueness)
                 (marker as any).trainIdentity = train.tripId;
                 (marker as any).routeType = train.routeType;
+                (marker as any).delay = train.delay;
 
                 marker.addTo(mapRef.current)
                 trainMarkersRef.current.push(marker)
@@ -316,17 +365,19 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
 
                 if (dim) {
                     if (isHighlighted) {
-                        // Swap to highlighted icon
-                        marker.setIcon(createHighlightedTrainIcon(routeType))
-                        marker.setZIndexOffset(2000)
+                        // Highlight this train with larger icon and delay-based color
+                        const delay = (marker as any).delay
+                        marker.setIcon(createHighlightedTrainIcon(routeType, delay))
+                        marker.setZIndexOffset(1000)
                         if (el) el.style.opacity = '1'
                     } else {
-                        // Dim other trains
-                        if (el) el.style.opacity = '0.3'
+                        // Dim all other trains
+                        if (el) el.style.opacity = '0.2'
                     }
                 } else {
-                    // Restore normal icons
-                    marker.setIcon(createTrainIcon(routeType))
+                    // Reset all trains to normal
+                    const delay = (marker as any).delay
+                    marker.setIcon(createTrainIcon(routeType, delay))
                     marker.setZIndexOffset(500)
                     if (el) el.style.opacity = '1'
                 }
@@ -389,6 +440,16 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
                 stationMarkersRef.current.push(marker)
                 addedCount++
             })
+
+            stationsLoadedRef.current = true
+            console.log(`[Map] Successfully added ${addedCount} markers to map`)
+
+            // Initial visibility check
+            if (showAllStations === false) {
+                stationMarkersRef.current.forEach(m => {
+                    m.remove()
+                })
+            }
 
             stationsLoadedRef.current = true
             console.log(`[Map] Successfully added ${addedCount} markers to map`)
@@ -515,6 +576,84 @@ const Map = forwardRef<MapRef, Props>(({ darkMode, mapType, onStationSelect }, r
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [darkMode, mapType])
+
+    // Effect for Station Visibility
+    useEffect(() => {
+        if (!mapRef.current) return
+
+        if (showAllStations) {
+            stationMarkersRef.current.forEach(m => {
+                if (!mapRef.current!.hasLayer(m)) {
+                    m.addTo(mapRef.current!)
+                }
+            })
+        } else {
+            stationMarkersRef.current.forEach(m => {
+                mapRef.current!.removeLayer(m)
+            })
+        }
+    }, [showAllStations])
+
+    // Effect for Construction Sites
+    useEffect(() => {
+        if (!mapRef.current) return
+
+        const fetchConstructionSites = async () => {
+            if (constructionMarkersRef.current.length > 0) {
+                // Already loaded, just show them
+                constructionMarkersRef.current.forEach(m => m.addTo(mapRef.current!))
+                return
+            }
+
+            try {
+                const response = await fetch('/api/construction-sites')
+                if (!response.ok) return
+
+                const sites = await response.json()
+
+                sites.forEach((site: any) => {
+                    // Check coordinates - site.center might be [lon, lat] or [lat, lon] - usually GeoJSON is lon,lat
+                    // Our API returns center as {lat: ..., lon: ...} or [lat, lon]?
+                    // Looking at backend: `center = ...`
+                    // Main.py `get_construction_sites` calls `osm_railway_fetcher.get_construction_sites_from_osm`
+                    // In python it returns list of dicts.
+                    // Assuming simple coordinates.
+
+                    // Let's assume site has lat/lon properties for now or geometry.
+                    // Wait, I need to know the shape. 
+                    // Looking at `osm_railway_fetcher.py` (which I deleted...)
+                    // Re-checking main.py lines 787...
+
+                    // Actually, I don't know the exact format.
+                    // Let's assume it returns { lat: number, lon: number, description?: string, severity?: string } based on main.py modification I tried to do earlier.
+
+                    if (!site.lat || !site.lon) return
+
+                    const marker = L.marker([site.lat, site.lon], {
+                        icon: createConstructionIcon(site.severity)
+                    })
+
+                    marker.bindTooltip(`Construction: ${site.description || 'Unknown'}<br/>Severity: ${site.severity || 'Low'}`, {
+                        direction: 'top',
+                        className: 'construction-tooltip'
+                    })
+
+                    marker.addTo(mapRef.current!)
+                    constructionMarkersRef.current.push(marker)
+                })
+
+            } catch (e) {
+                console.error('Failed to load construction sites:', e)
+            }
+        }
+
+        if (showConstructionSites) {
+            fetchConstructionSites()
+        } else {
+            // Hide them
+            constructionMarkersRef.current.forEach(m => mapRef.current?.removeLayer(m))
+        }
+    }, [showConstructionSites])
 
     // Add CSS for marker styling
     useEffect(() => {

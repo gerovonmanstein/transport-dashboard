@@ -5,3 +5,4 @@ pydantic
 websockets
 morph-kgc
 gtfs-realtime-bindings
+overpy

@@ -7,9 +7,10 @@ interface Props {
     onChange: (value: string) => void
     onSelect: (station: Station) => void
     disabled?: boolean
+    placeholder?: string
 }
 
-export default function Autocomplete({ value, onChange, onSelect, disabled }: Props) {
+export default function Autocomplete({ value, onChange, onSelect, disabled, placeholder }: Props) {
     const [suggestions, setSuggestions] = useState<Station[]>([])
     const [selectedIndex, setSelectedIndex] = useState(-1)
     const [showDropdown, setShowDropdown] = useState(false)
@@ -113,7 +114,7 @@ export default function Autocomplete({ value, onChange, onSelect, disabled }: Pr
                 onFocus={handleFocus}
                 onBlur={handleBlur}
                 disabled={disabled}
-                placeholder={disabled ? 'Waiting for services...' : 'Search station...'}
+                placeholder={placeholder || (disabled ? 'Waiting for services...' : 'Search station...')}
             />
             {showDropdown && isFocused && (
                 <div className="autocomplete-dropdown">

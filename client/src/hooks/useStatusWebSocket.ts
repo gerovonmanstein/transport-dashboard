@@ -2,7 +2,14 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import type { Status } from '../types';
 
 export function useStatusWebSocket() {
-    const [status, setStatus] = useState<Status | null>(null);
+    const [status, setStatus] = useState<Status | null>(() => {
+        try {
+            const cached = sessionStorage.getItem('transport_status_cache')
+            return cached ? JSON.parse(cached) : null
+        } catch {
+            return null
+        }
+    });
     const [isConnected, setIsConnected] = useState(false);
     const wsRef = useRef<WebSocket | null>(null);
     const reconnectTimeoutRef = useRef<number | null>(null);
@@ -28,6 +35,7 @@ export function useStatusWebSocket() {
                 try {
                     const data = JSON.parse(event.data);
                     setStatus(data);
+                    sessionStorage.setItem('transport_status_cache', JSON.stringify(data));
                 } catch (e) {
                     console.error('[WS] Failed to parse message:', e);
                 }
@@ -65,10 +73,12 @@ export function useStatusWebSocket() {
             if (statusRes.ok && statsRes.ok) {
                 const statusData = await statusRes.json();
                 const statsData = await statsRes.json();
-                setStatus({
+                const newStatus = {
                     ...statusData,
                     gtfsStats: statsData
-                });
+                };
+                setStatus(newStatus);
+                sessionStorage.setItem('transport_status_cache', JSON.stringify(newStatus));
             }
         } catch (e) {
             console.error('[HTTP] Failed to fetch status:', e);

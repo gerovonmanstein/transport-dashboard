@@ -14,6 +14,12 @@ import io
 import tempfile
 import shutil
 from datetime import datetime, timezone, timedelta
+import asyncio
+import os
+import uvicorn
+import httpx
+
+import osm_railway_fetcher
 from typing import Optional
 from collections import defaultdict
 import morph_kgc
@@ -33,6 +39,18 @@ last_gtfs_refresh: Optional[datetime] = None
 # Real-time delays cache: {trip_id: delay_minutes}
 rt_delays: dict = {}
 GTFS_RT_URL = "https://realtime.gtfs.de/realtime-free.pb"
+
+# Status Cache
+cached_status = {
+    "apiServer": {"ready": True, "port": 8080, "name": "FastAPI"},
+    "oxigraph": {"ready": False, "port": 3030},
+    "stationIndex": {"ready": False, "stationCount": 0},
+    "departureData": {"loaded": False, "count": 0},
+    "realtimeData": {"active": False, "entries": 0},
+    "allServicesReady": False,
+    "preloadProgress": {"current": 0, "total": 0, "done": False},
+    "gtfsStats": {"stops": 0, "routes": 0, "departures": 0}
+}
 
 # CORS
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -433,30 +451,13 @@ async def root():
 
 @app.get("/api/status")
 async def status():
-    """Get service status."""
-    station_count = departure_count = 0
-    oxigraph_ok = False
-    try:
-        result = await sparql_query("PREFIX t: <http://transport.example.org/ontology#> SELECT (COUNT(?s) AS ?c) WHERE { ?s a t:TransportStop }")
-        if result:
-            station_count = int(result[0].get("c", {}).get("value", 0))
-            oxigraph_ok = True
-        result = await sparql_query("PREFIX t: <http://transport.example.org/ontology#> SELECT (COUNT(?d) AS ?c) WHERE { ?d a t:TransportDeparture }")
-        if result:
-            departure_count = int(result[0].get("c", {}).get("value", 0))
-    except:
-        pass
-    
-    return {
-        "apiServer": {"ready": True, "port": 8080, "name": "FastAPI"},
-        "oxigraph": {"ready": oxigraph_ok, "port": 3030},
-        "stationIndex": {"ready": station_count > 0, "stationCount": station_count},
-        "departureData": {"loaded": departure_count > 0, "count": departure_count},
-        "realtimeData": {"active": bool(rt_delays), "entries": len(rt_delays)},
-        "allServicesReady": oxigraph_ok and station_count > 0 and departure_count > 0,
-        "preloadProgress": preload_progress
-    }
+    """Get service status (cached)."""
+    return cached_status
 
+@app.get("/api/gtfs-stats")
+async def gtfs_stats():
+    """Get GTFS stats (cached)."""
+    return cached_status["gtfsStats"]
 
 @app.websocket("/ws/status")
 async def websocket_status(websocket: WebSocket):
@@ -464,12 +465,50 @@ async def websocket_status(websocket: WebSocket):
     await websocket.accept()
     try:
         while True:
-            status_data = await status()
-            stats = await gtfs_stats()
-            await websocket.send_json({**status_data, "gtfsStats": stats})
-            await asyncio.sleep(3)
+            # Return cached status directly
+            await websocket.send_json(cached_status)
+            await asyncio.sleep(2) # Faster updates possible now
     except WebSocketDisconnect:
         pass
+
+async def update_status_loop():
+    """Background task to update status cache."""
+    global cached_status
+    print("Starting status update loop...")
+    while True:
+        try:
+            station_count = departure_count = 0
+            oxigraph_ok = False
+            
+            # 1. Update Counts
+            try:
+                result = await sparql_query("PREFIX t: <http://transport.example.org/ontology#> SELECT (COUNT(?s) AS ?c) WHERE { ?s a t:TransportStop }")
+                if result:
+                    station_count = int(result[0].get("c", {}).get("value", 0))
+                    oxigraph_ok = True
+                
+                result = await sparql_query("PREFIX t: <http://transport.example.org/ontology#> SELECT (COUNT(?d) AS ?c) WHERE { ?d a t:TransportDeparture }")
+                if result:
+                    departure_count = int(result[0].get("c", {}).get("value", 0))
+            except:
+                pass
+                
+            # 2. Update Cache
+            cached_status.update({
+                "apiServer": {"ready": True, "port": 8080, "name": "FastAPI"},
+                "oxigraph": {"ready": oxigraph_ok, "port": 3030},
+                "stationIndex": {"ready": station_count > 0, "stationCount": station_count},
+                "departureData": {"loaded": departure_count > 0, "count": departure_count},
+                "realtimeData": {"active": bool(rt_delays), "entries": len(rt_delays) + sum(len(v) for v in rt_delays.values() if isinstance(v, dict))},
+                "allServicesReady": oxigraph_ok and station_count > 0 and departure_count > 0,
+                "preloadProgress": preload_progress,
+                "gtfsStats": {"stops": station_count, "routes": len(trip_routes_cache), "departures": departure_count}
+            })
+            
+        except Exception as e:
+            print(f"Status update error: {e}")
+            
+        await asyncio.sleep(5)
 
 
 @app.get("/api/autocomplete")
@@ -745,8 +784,22 @@ async def prefetch_routes(request: Request):
 @app.on_event("startup")
 async def startup():
     print("Server starting...")
+    print("Server starting...")
+    asyncio.create_task(update_status_loop())
     asyncio.create_task(background_data_load())
     print("Server ready!")
+
+
+@app.get("/api/construction-sites")
+def get_construction_sites():
+    """Get active railway construction sites."""
+    try:
+        # Check cache/refresh? For now just fetch (it has its own cache logic if needed, or we implement simple caching here)
+        # Using a simple in-memory cache for 1 hour would be good
+        return osm_railway_fetcher.get_construction_sites_from_osm()
+    except Exception as e:
+        print(f"Error fetching construction sites: {e}")
+        return []
 
 
 async def background_data_load():
@@ -766,6 +819,18 @@ async def background_data_load():
         elif cache_loaded:
             print("Background: No timestamp, will refresh")
             needs_refresh = True
+            
+        # Verify Oxigraph has data
+        if not needs_refresh:
+            try:
+                print("Background: Verifying Oxigraph consistency...")
+                res = await sparql_query("PREFIX t: <http://transport.example.org/ontology#> SELECT (COUNT(?s) AS ?c) WHERE { ?s a t:TransportStop }")
+                if not res or int(res[0].get("c", {}).get("value", 0)) == 0:
+                    print("Background: Oxigraph is empty! Forcing refresh.")
+                    needs_refresh = True
+            except Exception as e:
+                print(f"Background: DB check failed ({e}), checking connection...")
+                needs_refresh = True
         
         if needs_refresh:
             print(f"Background: Refreshing GTFS...")

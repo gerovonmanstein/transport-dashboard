@@ -20,6 +20,8 @@ export default function App() {
     const [darkMode, setDarkMode] = useState(localStorage.getItem('darkMode') === 'true')
     const [mapType, setMapType] = useState<'street' | 'railway'>((localStorage.getItem('mapType') as 'street' | 'railway') || 'street')
     const [view, setView] = useState<'departures' | 'status'>('status')
+    const [showAllStations, setShowAllStations] = useState(true)
+    const [showConstructionSites, setShowConstructionSites] = useState(false)
     const [activeTrains, setActiveTrains] = useState<ActiveTrain[]>([])
     // Use tripId+plannedTime for unique train identification
     const [lockedTrain, setLockedTrain] = useState<{ tripId: string; line: string; direction: string; plannedTime?: string } | null>(null)
@@ -249,11 +251,26 @@ export default function App() {
 
     return (
         <>
-            <Map ref={mapRef} darkMode={darkMode} mapType={mapType} onStationSelect={handleStationSelect} />
+            <Map
+                ref={mapRef}
+                darkMode={darkMode}
+                mapType={mapType}
+                onStationSelect={handleStationSelect}
+                showAllStations={showAllStations}
+                showConstructionSites={showConstructionSites}
+            />
             <TopBar stationName={selectedStation?.name || (safeStatus.allServicesReady ? 'Select a Station' : 'Waiting for services...')} darkMode={darkMode} />
             <DarkModeToggle darkMode={darkMode} onToggle={() => setDarkMode(!darkMode)} />
             <MapTypeToggle mapType={mapType} darkMode={darkMode} onToggle={() => setMapType(m => m === 'street' ? 'railway' : 'street')} />
-            <Filters onStationSelect={handleStationSelect} servicesReady={safeStatus.allServicesReady} darkMode={darkMode} />
+            <Filters
+                onStationSelect={handleStationSelect}
+                stationsReady={safeStatus.stationIndex?.ready || false}
+                darkMode={darkMode}
+                showAllStations={showAllStations}
+                onToggleStations={setShowAllStations}
+                showConstruction={showConstructionSites}
+                onToggleConstruction={setShowConstructionSites}
+            />
 
             <div className="panel" style={{ right: '16px', top: '50%', transform: 'translateY(-50%)', width: '384px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
