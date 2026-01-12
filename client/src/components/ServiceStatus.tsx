@@ -200,6 +200,9 @@ export default function ServiceStatus({ darkMode, status }: Props) {
             {gtfsStats ? (
                 <div>
                     <div style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
                         fontSize: '11px',
                         fontWeight: 600,
                         color: theme.textMuted,
@@ -207,13 +210,147 @@ export default function ServiceStatus({ darkMode, status }: Props) {
                         letterSpacing: '1px',
                         marginBottom: '8px'
                     }}>
-                        GTFS Data
+                        <span>GTFS Data</span>
+                        <div style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '4px 10px',
+                            background: status.lastGtfsSync?.success === false ? 'rgba(239, 68, 68, 0.1)' : 'rgba(34, 197, 94, 0.1)',
+                            borderRadius: '12px',
+                            border: `1px solid ${status.lastGtfsSync?.success === false ? 'rgba(239, 68, 68, 0.3)' : 'rgba(34, 197, 94, 0.3)'}`,
+                            fontSize: '10px',
+                            fontWeight: 'normal',
+                            textTransform: 'none'
+                        }}>
+                            {status.preloadProgress && !status.preloadProgress.done ? (
+                                <>
+                                    <div style={{
+                                        width: '12px',
+                                        height: '12px',
+                                        border: '2px solid rgba(147, 51, 234, 0.3)',
+                                        borderTop: '2px solid rgb(147, 51, 234)',
+                                        borderRadius: '50%',
+                                        animation: 'spin 1s linear infinite'
+                                    }} />
+                                    <span style={{ color: theme.accent }}>Syncing...</span>
+                                </>
+                            ) : status.lastGtfsSync?.timestamp ? (
+                                <>
+                                    <span style={{ color: status.lastGtfsSync.success ? '#22c55e' : '#ef4444', fontSize: '12px' }}>●</span>
+                                    <span style={{ color: theme.textMuted }}>
+                                        {new Date(status.lastGtfsSync.timestamp).toLocaleString('de-DE', {
+                                            month: 'short',
+                                            day: 'numeric',
+                                            hour: '2-digit',
+                                            minute: '2-digit'
+                                        })}
+                                    </span>
+                                </>
+                            ) : (
+                                <span style={{ color: theme.textMuted }}>Not synced</span>
+                            )}
+                        </div>
                     </div>
                     <div style={{ display: 'flex', gap: '8px' }}>
                         <StatCard value={gtfsStats.stops} label="Stations" />
                         <StatCard value={gtfsStats.routes} label="Routes" />
                         <StatCard value={gtfsStats.departures > 1000 ? `${Math.round(gtfsStats.departures / 1000)}K` : gtfsStats.departures} label="Departures" />
                     </div>
+
+                    {/* DB API Stats */}
+                    {status.dbStats && (
+                        <div style={{ marginTop: '12px' }}>
+                            <div style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                fontSize: '11px',
+                                fontWeight: 600,
+                                color: theme.textMuted,
+                                textTransform: 'uppercase',
+                                letterSpacing: '1px',
+                                marginBottom: '8px'
+                            }}>
+                                <span>Official DB Data</span>
+                                <div style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '6px',
+                                    padding: '4px 10px',
+                                    background: status.lastDbSync?.success === false ? 'rgba(239, 68, 68, 0.1)' : 'rgba(34, 197, 94, 0.1)',
+                                    borderRadius: '12px',
+                                    border: `1px solid ${status.lastDbSync?.success === false ? 'rgba(239, 68, 68, 0.3)' : 'rgba(34, 197, 94, 0.3)'}`,
+                                    fontSize: '10px',
+                                    fontWeight: 'normal',
+                                    textTransform: 'none'
+                                }}>
+                                    {status.dbLoadingProgress && !status.dbLoadingProgress.done ? (
+                                        <>
+                                            <div style={{
+                                                width: '12px',
+                                                height: '12px',
+                                                border: '2px solid rgba(147, 51, 234, 0.3)',
+                                                borderTop: '2px solid rgb(147, 51, 234)',
+                                                borderRadius: '50%',
+                                                animation: 'spin 1s linear infinite'
+                                            }} />
+                                            <span style={{ color: theme.accent }}>Syncing...</span>
+                                        </>
+                                    ) : status.lastDbSync?.timestamp ? (
+                                        <>
+                                            <span style={{ color: status.lastDbSync.success ? '#22c55e' : '#ef4444', fontSize: '12px' }}>●</span>
+                                            <span style={{ color: theme.textMuted }}>
+                                                {new Date(status.lastDbSync.timestamp).toLocaleString('de-DE', {
+                                                    month: 'short',
+                                                    day: 'numeric',
+                                                    hour: '2-digit',
+                                                    minute: '2-digit'
+                                                })}
+                                            </span>
+                                        </>
+                                    ) : (
+                                        <span style={{ color: theme.textMuted }}>Not synced</span>
+                                    )}
+                                </div>
+                            </div>
+                            <div style={{ display: 'flex', gap: '8px' }}>
+                                <StatCard value={status.dbStats.departures} label="Live Departures" />
+                            </div>
+
+                            {/* Background Loading Progress */}
+                            {status.dbLoadingProgress && status.dbLoadingProgress.total > 0 && (
+                                <div style={{ marginTop: '8px' }}>
+                                    <div style={{
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        marginBottom: '4px'
+                                    }}>
+                                        <span style={{ fontSize: '12px', color: theme.textMuted }}>
+                                            {status.dbLoadingProgress.done ? 'Cache Update Complete' : 'Caching Stations...'}
+                                        </span>
+                                        <span style={{ fontSize: '12px', fontWeight: 600, color: status.dbLoadingProgress.done ? theme.success : theme.accent }}>
+                                            {status.dbLoadingProgress.done ? '100%' : `${Math.round((status.dbLoadingProgress.current / status.dbLoadingProgress.total) * 100)}%`}
+                                        </span>
+                                    </div>
+                                    <div style={{
+                                        height: '4px',
+                                        background: darkMode ? '#334155' : '#e2e8f0',
+                                        borderRadius: '2px',
+                                        overflow: 'hidden'
+                                    }}>
+                                        <div style={{
+                                            height: '100%',
+                                            background: status.dbLoadingProgress.done ? theme.success : theme.accent,
+                                            width: `${(status.dbLoadingProgress.current / status.dbLoadingProgress.total) * 100}%`,
+                                            transition: 'width 0.3s ease'
+                                        }} />
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
                     {/* Real-time Data Stats */}
                     {status.realtimeData && status.realtimeData.active && (
                         <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
@@ -237,6 +374,8 @@ export default function ServiceStatus({ darkMode, status }: Props) {
                             </div>
                         </div>
                     )}
+
+
 
                     {/* Route Preload Progress */}
                     {status.preloadProgress && status.preloadProgress.total > 0 && (

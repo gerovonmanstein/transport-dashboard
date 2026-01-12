@@ -8,7 +8,6 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY main.py .
-COPY osm_railway_fetcher.py .
+COPY mappings/ ./mappings/
 
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]
-

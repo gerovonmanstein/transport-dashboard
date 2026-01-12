@@ -74,13 +74,21 @@ export interface Status {
     realtimeData?: { active: boolean; entries: number };
     allServicesReady: boolean;
     gtfsStats?: GtfsStats;
+    dbStats?: DbStats;
+    dbLoadingProgress?: { current: number; total: number; done: boolean };
     preloadProgress?: { current: number; total: number; done: boolean };
+    lastGtfsSync?: { timestamp: string | null; success: boolean | null; error: string | null };
+    lastDbSync?: { timestamp: string | null; success: boolean | null };
 }
 
 // GTFS Stats types
 export interface GtfsStats {
     stops: number;
     routes: number;
+    departures: number;
+}
+
+export interface DbStats {
     departures: number;
 }
 

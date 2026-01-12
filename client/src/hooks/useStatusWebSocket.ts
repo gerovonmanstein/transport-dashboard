@@ -65,17 +65,21 @@ export function useStatusWebSocket() {
     // Polling fallback function
     const fetchStatusHTTP = useCallback(async () => {
         try {
-            const [statusRes, statsRes] = await Promise.all([
+            const [statusRes, statsRes, dbStatsRes] = await Promise.all([
                 fetch('/api/status'),
-                fetch('/api/gtfs-stats')
+                fetch('/api/gtfs-stats'),
+                fetch('/api/db-stats')
             ]);
 
             if (statusRes.ok && statsRes.ok) {
                 const statusData = await statusRes.json();
                 const statsData = await statsRes.json();
+                const dbStatsData = dbStatsRes.ok ? await dbStatsRes.json() : { departures: 0 };
+
                 const newStatus = {
                     ...statusData,
-                    gtfsStats: statsData
+                    gtfsStats: statsData,
+                    dbStats: dbStatsData
                 };
                 setStatus(newStatus);
                 sessionStorage.setItem('transport_status_cache', JSON.stringify(newStatus));

@@ -14,12 +14,12 @@ import io
 import tempfile
 import shutil
 from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 import asyncio
 import os
 import uvicorn
 import httpx
 
-import osm_railway_fetcher
 from typing import Optional
 from collections import defaultdict
 import morph_kgc
@@ -41,6 +41,7 @@ rt_delays: dict = {}
 GTFS_RT_URL = "https://realtime.gtfs.de/realtime-free.pb"
 
 # Status Cache
+# Status Cache
 cached_status = {
     "apiServer": {"ready": True, "port": 8080, "name": "FastAPI"},
     "oxigraph": {"ready": False, "port": 3030},
@@ -49,15 +50,196 @@ cached_status = {
     "realtimeData": {"active": False, "entries": 0},
     "allServicesReady": False,
     "preloadProgress": {"current": 0, "total": 0, "done": False},
-    "gtfsStats": {"stops": 0, "routes": 0, "departures": 0}
+    "gtfsStats": {"stops": 0, "routes": 0, "departures": 0},
+    "dbStats": {"departures": 0},
+    "dbLoadingProgress": {"current": 0, "total": 0, "done": False},
+    "lastGtfsSync": {"timestamp": None, "success": None, "error": None},
+    "lastDbSync": {"timestamp": None, "success": None}
 }
 
-# CORS
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
+
+# DB Open Data API Client
+DB_CLIENT_ID = os.getenv("DB_CLIENT_ID")
+DB_CLIENT_SECRET = os.getenv("DB_CLIENT_SECRET")
+DB_API_BASE = "https://apis.deutschebahn.com/db-api-marketplace/apis/timetables/v1"
+
+class DBOpenDataClient:
+    """Client for Deutsche Bahn Open Data API."""
+    def __init__(self):
+        self.headers = {
+            "DB-Client-Id": DB_CLIENT_ID,
+            "DB-Api-Key": DB_CLIENT_SECRET,
+            "accept": "application/xml"
+        }
+
+    async def get_plan(self, eva_no, date, hour):
+        """Fetch planned data (Plan)."""
+        url = f"{DB_API_BASE}/plan/{eva_no}/{date}/{hour}"
+        async with httpx.AsyncClient() as client:
+            r = await client.get(url, headers=self.headers)
+            if r.status_code == 200:
+                return r.content
+            return None
+
+    async def get_fchg(self, eva_no):
+        """Fetch full changes (fchg)."""
+        url = f"{DB_API_BASE}/fchg/{eva_no}"
+        async with httpx.AsyncClient() as client:
+            r = await client.get(url, headers=self.headers)
+            if r.status_code == 200:
+                return r.content
+            return None
+    
+    async def fetch_timetables(self, eva_no):
+        """Fetch and merge Plan and Changes for current and next hour."""
+        import xml.etree.ElementTree as ET
+        now = datetime.now(ZoneInfo("Europe/Berlin"))
+        
+        # Hours to fetch: Current + Next
+        hours_to_fetch = [now, now + timedelta(hours=1)]
+        
+        all_triples = []
+        
+        # Fetch changes once (usually covers valid window)
+        fchg_xml = await self.get_fchg(eva_no)
+        
+        changes_map = {}
+        if fchg_xml:
+            try:
+                root = ET.fromstring(fchg_xml)
+                for s_elem in root.findall('.//s'):
+                    trip_id = s_elem.get('id')
+                    for timetable_elem in s_elem.findall('.//timetable'):
+                        for stop_elem in timetable_elem.findall('.//s'):
+                            stop_id = stop_elem.get('eva')
+                            if trip_id and stop_id:
+                                changes_map[(trip_id, stop_id)] = stop_elem
+            except Exception as e:
+                print(f"Error parsing fchg XML: {e}")
+        
+        # Fetch plan for each hour
+        for hour_dt in hours_to_fetch:
+            date_str = hour_dt.strftime("%y%m%d")
+            hour_str = hour_dt.strftime("%H")
+            
+            plan_xml = await self.get_plan(eva_no, date_str, hour_str)
+            if plan_xml:
+                try:
+                    triples = self._parse_plan_xml(plan_xml, eva_no, changes_map)
+                    all_triples.extend(triples)
+                except Exception as e:
+                    print(f"Error parsing plan XML: {e}")
+        
+        if all_triples:
+            return '\n'.join(all_triples) + '\n'
+        return ""
+    
+    def _parse_plan_xml(self, xml_content, eva_no, changes_map):
+        """Parse DB API XML and convert to RDF triples."""
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(xml_content)
+        triples = []
+        
+        for s_elem in root.findall('.//s'):
+            trip_id = s_elem.get('id')
+            if not trip_id:
+                continue
+            
+            # Get planned data
+            dp = s_elem.find('.//dp')
+            ar = s_elem.find('.//ar')
+            
+            if dp is not None:
+                planned_time_str = dp.get('pt')
+                platform = dp.get('pp', '')
+                line = dp.get('l', '')
+                direction_path = dp.get('ppth', '')
+                
+                # Apply changes if available
+                change_elem = changes_map.get((trip_id, eva_no))
+                if change_elem:
+                    dp_change = change_elem.find('.//dp')
+                    if dp_change is not None:
+                        planned_time_str = dp_change.get('pt', planned_time_str)
+                        platform = dp_change.get('pp', platform)
+                
+                if planned_time_str:
+                    try:
+                        # Parse time: YYMMDDHHmm
+                        planned_dt = datetime.strptime(planned_time_str, '%y%m%d%H%M')
+                        planned_dt = planned_dt.replace(tzinfo=ZoneInfo("Europe/Berlin"))
+                        
+                        direction = direction_path.split('|')[-1] if direction_path else "Unknown"
+                        
+                        dep_uri = f"http://transport.example.org/departure/{trip_id}_{eva_no}"
+                        
+                        triples.append(f'<{dep_uri}> a t:TransportDeparture .')
+                        triples.append(f'<{dep_uri}> t:atStation <http://transport.example.org/station/{eva_no}> .')
+                        triples.append(f'<{dep_uri}> t:hasLine "{line}" .')
+                        triples.append(f'<{dep_uri}> t:hasDirection "{direction}" .')
+                        triples.append(f'<{dep_uri}> t:hasPlannedTime "{planned_dt.isoformat()}"^^xsd:dateTime .')
+                        triples.append(f'<{dep_uri}> t:hasDelay "0"^^xsd:integer .')
+                        if platform:
+                            triples.append(f'<{dep_uri}> t:hasPlatform "{platform}" .')
+                        triples.append(f'<{dep_uri}> t:hasSource "db_api" .')
+                    except Exception as e:
+                        print(f"Error parsing departure: {e}")
+        
+        return triples
+
+db_client = DBOpenDataClient()
+
+async def background_db_fetch():
+    """Fetch DB data for all mapped stations in background."""
+    print("Starting Background DB Fetch...")
+    total = len(GTFS_TO_EVA)
+    current = 0
+    cached_status["dbLoadingProgress"]["total"] = total
+    
+    for gtfs_id, eva_no in GTFS_TO_EVA.items():
+        try:
+            print(f"Background DB: Fetching {gtfs_id} -> {eva_no}")
+            rdf = await db_client.fetch_timetables(eva_no)
+            if rdf:
+                 await sparql_update(f"""
+                     PREFIX t: <http://transport.example.org/ontology#>
+                     PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+                     INSERT DATA {{ {rdf} }}
+                 """)
+            current += 1
+            cached_status["dbLoadingProgress"]["current"] = current
+            # Rate limit / Visual Pacing
+            await asyncio.sleep(2) 
+        except Exception as e:
+            print(f"Background DB Error ({eva_no}): {e}")
+            
+    # Update sync status
+    cached_status["lastDbSync"] = {
+        "timestamp": datetime.now(ZoneInfo("Europe/Berlin")).isoformat(),
+        "success": True  # If we got here without major exception
+    }
+    cached_status["dbLoadingProgress"]["done"] = True
+    print("Background DB Fetch Complete!")
+
+# Configuration
 OXIGRAPH_URL = os.getenv("OXIGRAPH_URL", "http://oxigraph:3030")
-GTFS_URL = "https://download.gtfs.de/germany/free/latest.zip"
+# Updated to working GTFS.de free feed URL (Long Distance Rail)
+GTFS_URL = "https://download.gtfs.de/germany/fv_free/latest.zip"
 BROUTER_URL = "https://brouter.de/brouter"
+
+# Manual Map for Testing (GTFS Stop ID -> EVA Number)
+# These should be verified. Munich Hbf 631852 -> 8000261
+GTFS_TO_EVA = {
+    "631852": "8000261",  # München Hbf
+    "236315": "8000261",  # München Hbf (Alternative)
+    "365953": "8000261",  # München Hbf (Alternative)
+    "454961": "8011160",  # Berlin Hbf
+    "474136": "8002549",  # Hamburg Hbf
+    "357908": "8000207",  # Köln Hbf
+    "196417": "8000105",  # Frankfurt(Main)Hbf
+}
 
 
 # --- Helpers ---
@@ -86,8 +268,12 @@ async def sparql_update(update: str):
         async with httpx.AsyncClient(timeout=60.0) as client:
             r = await client.post(f"{OXIGRAPH_URL}/update", data=update,
                                   headers={"Content-Type": "application/sparql-update"})
-            return r.status_code == 204
-    except:
+            if r.status_code != 204:
+                print(f"ERROR: SPARQL UPDATE failed with status {r.status_code}: {r.text[:200]}")
+                return False
+            return True
+    except Exception as e:
+        print(f"ERROR: SPARQL UPDATE exception: {e}")
         return False
 
 
@@ -211,12 +397,18 @@ async def load_gtfs_ice_data():
         async with httpx.AsyncClient(timeout=180.0) as client:
             r = await client.get(GTFS_URL)
             if r.status_code != 200:
+                error_msg = f"HTTP {r.status_code}"
+                cached_status["lastGtfsSync"] = {
+                    "timestamp": datetime.now(ZoneInfo("Europe/Berlin")).isoformat(),
+                    "success": False,
+                    "error": error_msg
+                }
                 return {"error": "Download failed"}
         
         z = zipfile.ZipFile(io.BytesIO(r.content))
         
         # Get date info
-        now = datetime.now(timezone.utc) + timedelta(hours=1)
+        now = datetime.now(ZoneInfo("Europe/Berlin"))
         today, tomorrow = now.date(), now.date() + timedelta(days=1)
         today_str, tomorrow_str = today.strftime("%Y%m%d"), tomorrow.strftime("%Y%m%d")
         
@@ -432,6 +624,13 @@ mappings={yarrrml_path}
         
         last_gtfs_refresh = datetime.now(timezone.utc)
         print(f"GTFS refresh completed at {last_gtfs_refresh.isoformat()}")
+
+        # Update sync status - success
+        cached_status["lastGtfsSync"] = {
+            "timestamp": datetime.now(ZoneInfo("Europe/Berlin")).isoformat(),
+            "success": True,
+            "error": None
+        }
         
         return {"stops": len(stops), "departures": len(departures), "routes": len(routes)}
     
@@ -490,7 +689,12 @@ async def update_status_loop():
                 result = await sparql_query("PREFIX t: <http://transport.example.org/ontology#> SELECT (COUNT(?d) AS ?c) WHERE { ?d a t:TransportDeparture }")
                 if result:
                     departure_count = int(result[0].get("c", {}).get("value", 0))
+
+                result = await sparql_query('PREFIX t: <http://transport.example.org/ontology#> SELECT (COUNT(?d) AS ?c) WHERE { ?d a t:TransportDeparture ; t:hasSource "DB_API" }')
+                db_dep_count = int(result[0].get("c", {}).get("value", 0)) if result else 0
+
             except:
+                db_dep_count = 0
                 pass
                 
             # 2. Update Cache
@@ -502,7 +706,8 @@ async def update_status_loop():
                 "realtimeData": {"active": bool(rt_delays), "entries": len(rt_delays) + sum(len(v) for v in rt_delays.values() if isinstance(v, dict))},
                 "allServicesReady": oxigraph_ok and station_count > 0 and departure_count > 0,
                 "preloadProgress": preload_progress,
-                "gtfsStats": {"stops": station_count, "routes": len(trip_routes_cache), "departures": departure_count}
+                "gtfsStats": {"stops": station_count, "routes": len(trip_routes_cache), "departures": departure_count},
+                "dbStats": {"departures": db_dep_count}
             })
             
         except Exception as e:
@@ -570,9 +775,84 @@ async def get_all_stations():
 async def departures(station: str = Query(...), stopId: Optional[str] = None, 
                     stopIds: Optional[str] = None, limit: int = Query(20, le=100), offset: int = Query(0)):
     """Get departures for a station."""
-    now = datetime.now(timezone.utc) + timedelta(hours=1)
+    """Get departures for a station."""
+    # Use proper German timezone
+    now = datetime.now(ZoneInfo("Europe/Berlin"))
     current_datetime = f"{now.strftime('%Y%m%d')}T{now.strftime('%H:%M:%S')}"
     
+    # 1. Determine Target IDs
+    target_ids = []
+    if stopIds:
+        target_ids = [s.strip() for s in stopIds.split(",")]
+    elif stopId:
+        target_ids = [stopId]
+    else:
+        # Resolve name to IDs if no IDs provided (handled by SPARQL filter usually)
+        pass 
+        
+    # 2. Check for DB API Availability (Hybrid Logic)
+    use_db_api = False
+    eva_no = None
+    
+    for tid in target_ids:
+        if tid in GTFS_TO_EVA:
+            eva_no = GTFS_TO_EVA[tid]
+            use_db_api = True
+            break
+            
+    if use_db_api and eva_no:
+        try:
+             # Trigger Live Update
+             # For performance, we could check if updated recently.
+             # For extensive testing, we update on every request.
+             rdf = await db_client.fetch_timetables(eva_no)
+             if rdf:
+                 await sparql_update(f"""
+                     PREFIX t: <http://transport.example.org/ontology#>
+                     PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+                     INSERT DATA {{ {rdf} }}
+                 """)
+                 print(f"DB API: Live data updated for EVA {eva_no}")
+        except Exception as e:
+            print(f"DB API Error: {e} - Falling back to GTFS")
+            use_db_api = False
+
+    # 3. Build Query
+    
+    # Case A: DB API (Official Data)
+    if use_db_api:
+        print(f"Querying DB Data for {eva_no}...")
+        query = f'''
+            PREFIX t: <http://transport.example.org/ontology#>
+            PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+            SELECT ?line ?direction ?time ?plannedTime ?delay ?platform ?id WHERE {{
+                ?d a t:TransportDeparture ; 
+                   t:atStation <http://transport.example.org/station/{eva_no}> ;
+                   t:hasLine ?line ; 
+                   t:hasDirection ?direction ; 
+                   t:hasPlannedTime ?plannedTime ;
+                   t:hasDelay ?delay .
+                OPTIONAL {{ ?d t:hasPlatform ?platform }}
+                FILTER(?plannedTime >= "{now.strftime('%Y-%m-%dT%H:%M:%S')}"^^xsd:dateTime)
+            }} ORDER BY ?plannedTime LIMIT {limit}
+        '''
+        result = await sparql_query(query)
+        
+        deps = []
+        for r in result:
+            deps.append({
+                "line": r["line"]["value"],
+                "direction": r["direction"]["value"],
+                "plannedTime": r["plannedTime"]["value"],
+                "datetime": r["plannedTime"]["value"],
+                "platform": r.get("platform", {}).get("value", "?"),
+                "delay": int(r["delay"]["value"]),
+                "source": "db_api", 
+                "type": "high-speed" 
+            })
+        return deps
+
+    # Case B: Fallback / Standard GTFS Query
     if stopIds:
         ids = ", ".join([f'"{sanitize(s.strip())}"' for s in stopIds.split(",")])
         filter_clause = f"FILTER(?id IN ({ids}))"
@@ -594,63 +874,42 @@ async def departures(station: str = Query(...), stopId: Optional[str] = None,
     seen, deps = set(), []
     for r in result:
         line, direction, time = r["line"]["value"], r.get("direction", {}).get("value", ""), r["time"]["value"]
-        key = f"{line}|{direction}|{time}"
-        if key not in seen:
-            seen.add(key)
-            # Look up delay from RT cache
-            # 1. Try matching by line name in trip_id (fuzzy match fallback, usually fails for RT)
-            delay = next((d for tid, d in rt_delays.items() if isinstance(d, int) and line in tid and "stop" not in tid), None)
+        key = f"{line}_{direction}_{time}"
+        if key in seen:
+            continue
+        seen.add(key)
+        
+        # GTFS Realtime matching
+        delay = None
+        if "id" in r:
+            try:
+                stop_id = r["id"]["value"]
+                stop_key = f"stop:{stop_id}"
+                if stop_key in rt_delays:
+                    # Simplified matching: take first available delay for this stop
+                    vals = rt_delays[stop_key]
+                    if isinstance(vals, dict) and vals:
+                        delay = next(iter(vals.values()))
+                    elif isinstance(vals, int):
+                        delay = vals
+            except:
+                pass
+
+        deps.append({
+            "line": line, 
+            "direction": direction, 
+            "plannedTime": time,
+            "date": r["datetime"]["value"].split("T")[0], 
+            "datetime": r["datetime"]["value"],
+            "platform": r.get("platform", {}).get("value", ""),
+            "routeType": r.get("routeType", {}).get("value", "ICE"), 
+            "type": "high-speed",
+            "delay": delay if delay is not None else 0
+        })
+        
+        if len(deps) >= limit:
+            break
             
-            # 2. Try precise match by stop_id + scheduled timestamp (Proximity Match)
-            if delay is None and "id" in r:
-                try:
-                    stop_id = r["id"]["value"]
-                    stop_key = f"stop:{stop_id}"
-                    if stop_key in rt_delays:
-                        dt_str = r["datetime"]["value"]
-                        dt = datetime.fromisoformat(dt_str)
-                        dt = dt.replace(tzinfo=timezone.utc)
-                        ts = int(dt.timestamp())
-                        
-                        # Find closest match
-                        start_ts = ts - 7200 # -2h
-                        end_ts = ts + 7200   # +2h
-                        
-                        best_match = None
-                        min_diff = 7201
-                        
-                        stop_delays = rt_delays[stop_key]
-                        if isinstance(stop_delays, dict):
-                            for sched_ts, d_val in stop_delays.items():
-                                # sched_ts is distinct from ts (which is our planned time)
-                                # But we want to match: sched_ts approx== ts
-                                # Using naive comparison
-                                diff = abs(sched_ts - ts)
-                                # Try offsetting by 1h (3600s) if direct match fails?
-                                # Let's just look for closest.
-                                if diff < min_diff:
-                                    min_diff = diff
-                                    best_match = d_val
-                                
-                                # Also try +1h offset (RDF is local, TS is UTC)
-                                diff_offset = abs(sched_ts - (ts - 3600)) 
-                                if diff_offset < min_diff:
-                                     min_diff = diff_offset
-                                     best_match = d_val
-                        
-                        if best_match is not None:
-                            delay = best_match
-
-                except Exception:
-                    pass
-
-            deps.append({"line": line, "direction": direction, "plannedTime": time,
-                        "date": r["datetime"]["value"].split("T")[0], "datetime": r["datetime"]["value"],
-                        "platform": r.get("platform", {}).get("value", ""),
-                        "routeType": r.get("routeType", {}).get("value", "ICE"), "type": "high-speed",
-                        "delay": delay})
-            if len(deps) >= limit:
-                break
     return deps
 
 
@@ -667,6 +926,20 @@ async def gtfs_stats():
         return {"stops": int(r.get("stops", {}).get("value", 0)), "routes": int(r.get("routes", {}).get("value", 0)), 
                 "departures": int(r.get("departures", {}).get("value", 0)), "trips": 0}
     return {"stops": 0, "routes": 0, "departures": 0, "trips": 0}
+
+
+@app.get("/api/db-stats")
+async def db_stats():
+    """Get DB API statistics."""
+    result = await sparql_query('''
+        PREFIX t: <http://transport.example.org/ontology#>
+        SELECT (COUNT(?dep) AS ?count) WHERE {
+            ?dep a t:TransportDeparture ; t:hasSource "DB_API" .
+        }
+    ''')
+    if result:
+        return {"departures": int(result[0].get("count", {}).get("value", 0))}
+    return {"departures": 0}
 
 
 @app.get("/api/active-trains")
@@ -787,7 +1060,34 @@ async def startup():
     print("Server starting...")
     asyncio.create_task(update_status_loop())
     asyncio.create_task(background_data_load())
+    asyncio.create_task(background_db_fetch())
     print("Server ready!")
+
+db_client = DBOpenDataClient()
+
+@app.get("/api/db/refresh/{eva_no}")
+async def refresh_db_data(eva_no: str):
+    """Fetch live data from DB, convert to RDF, and insert into KG."""
+    try:
+        print(f"Fetching live data for EVA {eva_no}...")
+        rdf_turtle = await db_client.fetch_timetables(eva_no)
+        if not rdf_turtle:
+            return {"status": "error", "message": "No data found"}
+        
+        # Insert into Oxigraph
+        # Strategy: Use a specific Graph or just INSERT
+        # For MVP: INSERT DATA. We don't delete old planned data yet (complex), 
+        # but the new data has specific URIs which might shadow or coexist.
+        # Ideally we filter by checking valid triples.
+        
+        # We wrap in INSERT DATA
+        query = f"INSERT DATA {{ {rdf_turtle} }}"
+        await sparql_update(query)
+        
+        return {"status": "ok", "message": f"inserted {len(rdf_turtle)} bytes of RDF"}
+    except Exception as e:
+        print(f"Error refreshing DB data: {e}")
+        return {"status": "error", "message": str(e)}
 
 
 @app.get("/api/construction-sites")

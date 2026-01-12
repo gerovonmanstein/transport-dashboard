@@ -133,6 +133,17 @@ export default function App() {
         }
     }, [loadDepartures, loadActiveTrains])
 
+    // Auto-refresh departures every 30 seconds
+    useEffect(() => {
+        if (!selectedStation || !safeStatus.allServicesReady) return
+
+        const interval = setInterval(() => {
+            loadDepartures(selectedStation, 0, false)
+        }, 30000)
+
+        return () => clearInterval(interval)
+    }, [selectedStation, safeStatus.allServicesReady, loadDepartures])
+
     // Show route on hover over a departure (only if not showing locked route)
     const handleDepartureHover = useCallback((line: string, direction: string) => {
         // If there's a locked train, don't change the route on hover
