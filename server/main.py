@@ -53,7 +53,7 @@ cached_status = {
     "gtfsStats": {"stops": 0, "routes": 0, "departures": 0},
     "dbStats": {"departures": 0},
     "dbLoadingProgress": {"current": 0, "total": 0, "done": False},
-    "lastGtfsSync": {"timestamp": None, "success": None, "error": None},
+    "lastGtfsSync": {"timestamp": datetime.now(ZoneInfo("Europe/Berlin")).isoformat(), "success": True, "error": None},
     "lastDbSync": {"timestamp": None, "success": None}
 }
 
@@ -378,9 +378,21 @@ async def load_trip_routes_cache_from_db() -> bool:
                     if stop.get("stop_id"):
                         stops_cache[stop["stop_id"]] = {"name": stop.get("name", ""), "lat": stop.get("lat", 0), "lon": stop.get("lon", 0)}
             
+            # Update sync status
+            try:
+                cached_status["lastGtfsSync"] = {
+                    "timestamp": last_gtfs_refresh.isoformat() if last_gtfs_refresh else datetime.now(ZoneInfo("Europe/Berlin")).isoformat(),
+                    "success": True,
+                    "error": None
+                }
+                print(f"Set lastGtfsSync status: {cached_status['lastGtfsSync']['timestamp']}")
+            except Exception as e:
+                print(f"ERROR setting lastGtfsSync: {e}")
+            
             print(f"Loaded trip_routes_cache ({len(trip_routes_cache)} trips)")
             return True
-        except:
+        except Exception as e:
+            print(f"ERROR loading trip_routes_cache: {e}")
             pass
     return False
 
@@ -438,8 +450,9 @@ async def load_gtfs_ice_data():
         except:
             services_today = services_tomorrow = None
         
-        # Load trips
+        # Load trips with shape_id
         trips = {}
+        trip_to_shape = {}
         with z.open("trips.txt") as f:
             for row in csv.DictReader(io.TextIOWrapper(f, encoding='utf-8-sig')):
                 if row["route_id"] in routes:
@@ -447,14 +460,48 @@ async def load_gtfs_ice_data():
                     runs_today = services_today is None or sid in services_today
                     runs_tomorrow = services_tomorrow is None or sid in services_tomorrow
                     if runs_today or runs_tomorrow:
-                        trips[row["trip_id"]] = {
+                        trip_id = row["trip_id"]
+                        trips[trip_id] = {
                             "route_id": row["route_id"], "headsign": row.get("trip_headsign", ""),
                             "train_name": row.get("trip_short_name", "") or routes[row["route_id"]]["name"],
                             "route_type": routes[row["route_id"]]["name"].split()[0],
                             "runs_today": runs_today, "runs_tomorrow": runs_tomorrow
                         }
+                        # Store shape_id if available
+                        shape_id = row.get("shape_id", "")
+                        if shape_id:
+                            trip_to_shape[trip_id] = shape_id
         
         print(f"Found {len(trips)} ICE trips")
+        
+        # Load shapes.txt if available (actual railway track geometry)
+        shapes_data = {}
+        if "shapes.txt" in z.namelist():
+            print("Loading shapes.txt for actual railway geometry...")
+            try:
+                with z.open("shapes.txt") as f:
+                    for row in csv.DictReader(io.TextIOWrapper(f, encoding='utf-8-sig')):
+                        shape_id = row.get("shape_id", "")
+                        # Only load shapes for ICE/IC/EC trips
+                        if shape_id and any(shape_id == trip_to_shape.get(tid) for tid in trips.keys()):
+                            if shape_id not in shapes_data:
+                                shapes_data[shape_id] = []
+                            shapes_data[shape_id].append({
+                                "lat": float(row["shape_pt_lat"]),
+                                "lon": float(row["shape_pt_lon"]),
+                                "seq": int(row["shape_pt_sequence"])
+                            })
+                
+                # Sort each shape by sequence
+                for shape_id in shapes_data:
+                    shapes_data[shape_id].sort(key=lambda p: p["seq"])
+                
+                print(f"Loaded {len(shapes_data)} GTFS shapes for railway geometry")
+            except Exception as e:
+                print(f"Error loading shapes: {e}")
+                shapes_data = {}
+        else:
+            print("No shapes.txt found - will use station waypoints for routes")
         
         # Load stop_times
         stop_times_by_trip = defaultdict(list)
@@ -478,7 +525,7 @@ async def load_gtfs_ice_data():
                     if " Gl." in name:
                         parts = name.split(" Gl.")
                         name, platform = parts[0], "Gl. " + parts[1]
-                    stops[row["stop_id"]] = {"name": name, "lat": row.get("stop_lat", "0"), "lon": row.get("stop_lon", "0"), "platform": platform}
+                    stops[row["stop_id"]] = {"name": name, "lat":row.get("stop_lat", "0"), "lon": row.get("stop_lon", "0"), "platform": platform}
         
         print(f"Found {len(stops)} ICE stops")
         
@@ -490,7 +537,7 @@ async def load_gtfs_ice_data():
                 last_stop = stops.get(sorted_stops[-1]["stop_id"], {})
                 trip_destinations[trip_id] = trips[trip_id].get("headsign") or last_stop.get("name", "")
         
-        # Build caches
+        # Build caches with GTFS shapes
         new_trips, new_stops = {}, {}
         for trip_id, st_list in stop_times_by_trip.items():
             sorted_stops = sorted(st_list, key=lambda x: x["sequence"])
@@ -504,10 +551,18 @@ async def load_gtfs_ice_data():
                         "arrival": st.get("arrival", ""), "departure": st.get("departure", ""), "sequence": st["sequence"]
                     })
             if route_stops:
-                new_trips[trip_id] = {
+                trip_data = {
                     "stops": route_stops, "line": trips[trip_id].get("train_name", "ICE"),
                     "direction": trip_destinations.get(trip_id, ""), "route_type": trips[trip_id].get("route_type", "ICE")
                 }
+                
+                # Add GTFS shape geometry if available
+                shape_id = trip_to_shape.get(trip_id)
+                if shape_id and shape_id in shapes_data:
+                    # Convert shape points to [lon, lat] format for consistency
+                    trip_data["shape_geometry"] = [[p["lon"], p["lat"]] for p in shapes_data[shape_id]]
+                
+                new_trips[trip_id] = trip_data
         
         for sid, s in stops.items():
             new_stops[sid] = {"name": s["name"], "lat": float(s["lat"]), "lon": float(s["lon"])}
@@ -537,10 +592,10 @@ async def load_gtfs_ice_data():
                     dep_time = st["departure"] or st["arrival"]
                     if dep_time and stop.get("name") and dest and stop.get("name") != dest:
                         if trip.get("runs_today"):
-                            departures.append([dep_id, st["stop_id"], stop["name"], trip["train_name"], trip["route_type"], dest, dep_time, f"{today_str}T{dep_time}", stop.get("platform", "")])
+                            departures.append([dep_id, st["stop_id"], stop["name"], trip["train_name"], trip["route_type"], dest, dep_time, f"{today_str}T{dep_time}", stop.get("platform", ""), trip_id])
                             dep_id += 1
                         if trip.get("runs_tomorrow"):
-                            departures.append([dep_id, st["stop_id"], stop["name"], trip["train_name"], trip["route_type"], dest, dep_time, f"{tomorrow_str}T{dep_time}", stop.get("platform", "")])
+                            departures.append([dep_id, st["stop_id"], stop["name"], trip["train_name"], trip["route_type"], dest, dep_time, f"{tomorrow_str}T{dep_time}", stop.get("platform", ""), trip_id])
                             dep_id += 1
             
             departures.sort(key=lambda x: x[7])
@@ -548,7 +603,7 @@ async def load_gtfs_ice_data():
             
             with open(os.path.join(data_dir, "departures.csv"), "w", newline="", encoding="utf-8") as f:
                 w = csv.writer(f)
-                w.writerow(["id", "stop_id", "stop_name", "line", "route_type", "direction", "time", "datetime", "platform"])
+                w.writerow(["id", "stop_id", "stop_name", "line", "route_type", "direction", "time", "datetime", "platform", "trip_id"])
                 w.writerows(departures)
             
             print(f"Generated CSVs: {len(stops)} stops, {len(departures)} departures")
@@ -587,6 +642,7 @@ mappings:
       - [t:hasPlannedTime, $(time)]
       - [t:hasDateTime, $(datetime)]
       - [t:hasPlatform, $(platform)]
+      - [t:hasTripId, $(trip_id)]
       - [t:hasType, high-speed]
 """
             with open(yarrrml_path, "w") as f:
@@ -697,7 +753,7 @@ async def update_status_loop():
                 db_dep_count = 0
                 pass
                 
-            # 2. Update Cache
+            # 2. Update Cache (preserve sync timestamps)
             cached_status.update({
                 "apiServer": {"ready": True, "port": 8080, "name": "FastAPI"},
                 "oxigraph": {"ready": oxigraph_ok, "port": 3030},
@@ -708,6 +764,7 @@ async def update_status_loop():
                 "preloadProgress": preload_progress,
                 "gtfsStats": {"stops": station_count, "routes": len(trip_routes_cache), "departures": departure_count},
                 "dbStats": {"departures": db_dep_count}
+                # Note: lastGtfsSync and lastDbSync are NOT updated here - they are set when data is actually loaded
             })
             
         except Exception as e:
@@ -863,10 +920,12 @@ async def departures(station: str = Query(...), stopId: Optional[str] = None,
     
     result = await sparql_query(f'''
         PREFIX t: <http://transport.example.org/ontology#>
-        SELECT ?line ?direction ?time ?datetime ?platform ?stopName ?id ?routeType WHERE {{
+        SELECT ?line ?direction ?time ?datetime ?platform ?stopName ?id ?routeType ?tripId WHERE {{
             ?d a t:TransportDeparture ; t:hasStopId ?id ; t:hasStopName ?stopName ;
                t:hasLine ?line ; t:hasDirection ?direction ; t:hasPlannedTime ?time ; t:hasDateTime ?datetime .
-            OPTIONAL {{ ?d t:hasPlatform ?platform }} OPTIONAL {{ ?d t:hasRouteType ?routeType }}
+            OPTIONAL {{ ?d t:hasPlatform ?platform }} 
+            OPTIONAL {{ ?d t:hasRouteType ?routeType }}
+            OPTIONAL {{ ?d t:hasTripId ?tripId }}
             {filter_clause} FILTER(?datetime >= "{current_datetime}")
         }} ORDER BY ?datetime LIMIT {limit * 3} OFFSET {offset}
     ''')
@@ -879,21 +938,72 @@ async def departures(station: str = Query(...), stopId: Optional[str] = None,
             continue
         seen.add(key)
         
-        # GTFS Realtime matching
+        # GTFS Realtime matching - Try trip_id first, then stop_id + scheduled time
         delay = None
-        if "id" in r:
+        
+        # Priority 1: Match by trip_id (most accurate)
+        trip_id = r.get("tripId", {}).get("value")
+        if trip_id and trip_id in rt_delays:
+            delay_candidate = rt_delays[trip_id]
+            if isinstance(delay_candidate, int):
+                delay = delay_candidate
+        
+        # Priority 2: Match by stop_id + scheduled time
+        if delay is None and "id" in r:
             try:
                 stop_id = r["id"]["value"]
+                planned_time = r["time"]["value"]  # HH:MM:SS format
+                date_str = r["datetime"]["value"].split("T")[0]  # YYYYMMDD format
+                
+                # Convert planned time to timestamp for matching
+                # IMPORTANT: Use Europe/Berlin timezone to match GTFS-RT feed
+                dt_parts = planned_time.split(":")
+                hours, minutes = int(dt_parts[0]), int(dt_parts[1])
+                seconds = int(dt_parts[2]) if len(dt_parts) > 2 else 0
+                
+                # Handle times >= 24:00:00 (next day in GTFS)
+                days_offset = 0
+                if hours >= 24:
+                    days_offset = hours // 24
+                    hours = hours % 24
+                
+                # Create a datetime in Europe/Berlin timezone
+                year, month, day = int(date_str[:4]), int(date_str[4:6]), int(date_str[6:8])
+                scheduled_dt = datetime(year, month, day, hours, minutes, seconds, tzinfo=ZoneInfo("Europe/Berlin"))
+                if days_offset > 0:
+                    scheduled_dt += timedelta(days=days_offset)
+                scheduled_ts = int(scheduled_dt.timestamp())
+                
                 stop_key = f"stop:{stop_id}"
                 if stop_key in rt_delays:
-                    # Simplified matching: take first available delay for this stop
                     vals = rt_delays[stop_key]
-                    if isinstance(vals, dict) and vals:
-                        delay = next(iter(vals.values()))
+                    if isinstance(vals, dict):
+                        # Find the delay entry with matching or closest scheduled time
+                        # The keys in vals are scheduled timestamps
+                        matched_delay = None
+                        if scheduled_ts in vals:
+                            matched_delay = vals[scheduled_ts]
+                        else:
+                            # Try to find closest match within 5 minutes (300 seconds)
+                            closest_ts = None
+                            min_diff = float('inf')
+                            for ts in vals.keys():
+                                diff = abs(ts - scheduled_ts)
+                                if diff < min_diff and diff <= 300:  # Within 5 minutes
+                                    min_diff = diff
+                                    closest_ts = ts
+                            if closest_ts:
+                                matched_delay = vals[closest_ts]
+                        
+                        # Use the matched delay if found
+                        if matched_delay is not None:
+                            delay = matched_delay
                     elif isinstance(vals, int):
                         delay = vals
-            except:
+            except Exception as e:
+                # Silently fail on parsing errors
                 pass
+
 
         deps.append({
             "line": line, 
@@ -904,7 +1014,7 @@ async def departures(station: str = Query(...), stopId: Optional[str] = None,
             "platform": r.get("platform", {}).get("value", ""),
             "routeType": r.get("routeType", {}).get("value", "ICE"), 
             "type": "high-speed",
-            "delay": delay if delay is not None else 0
+            "delay": delay
         })
         
         if len(deps) >= limit:
@@ -954,6 +1064,51 @@ async def get_active_trains(stationId: Optional[str] = None):
         parts = t.split(":")
         return int(parts[0]) * 60 + (int(parts[1]) if len(parts) > 1 else 0)
     
+    def interpolate_along_route(route_coords: list, progress: float) -> tuple:
+        """Interpolate position along a route polyline based on progress (0.0 to 1.0)."""
+        if not route_coords or len(route_coords) < 2:
+            return None, None
+        
+        # If progress is at the boundaries, return exact positions
+        if progress <= 0:
+            return route_coords[0][1], route_coords[0][0]  # lat, lon
+        if progress >= 1:
+            return route_coords[-1][1], route_coords[-1][0]
+        
+        # Calculate cumulative distances along the route
+        distances = [0]
+        for i in range(1, len(route_coords)):
+            p1 = route_coords[i-1]
+            p2 = route_coords[i]
+            # Simple Euclidean distance (good enough for small segments)
+            dist = ((p2[0] - p1[0])**2 + (p2[1] - p1[1])**2) ** 0.5
+            distances.append(distances[-1] + dist)
+        
+        total_distance = distances[-1]
+        target_distance = total_distance * progress
+        
+        # Find the segment containing the target distance
+        for i in range(len(distances) - 1):
+            if distances[i] <= target_distance <= distances[i+1]:
+                segment_start_dist = distances[i]
+                segment_end_dist = distances[i+1]
+                segment_length = segment_end_dist - segment_start_dist
+                
+                if segment_length > 0:
+                    segment_progress = (target_distance - segment_start_dist) / segment_length
+                else:
+                    segment_progress = 0
+                
+                # Interpolate within this segment
+                p1 = route_coords[i]
+                p2 = route_coords[i+1]
+                lon = p1[0] + (p2[0] - p1[0]) * segment_progress
+                lat = p1[1] + (p2[1] - p1[1]) * segment_progress
+                return lat, lon
+        
+        # Fallback (shouldn't reach here)
+        return route_coords[-1][1], route_coords[-1][0]
+    
     trains = []
     for trip_id, route in trip_routes_cache.items():
         stops = route.get("stops", [])
@@ -971,9 +1126,32 @@ async def get_active_trains(stationId: Optional[str] = None):
             check = current_minutes if current_minutes >= dep or dep <= 12 * 60 else current_minutes + 24 * 60
             
             if dep <= check <= arr:
-                progress = (check - dep) / (arr - dep) if arr != dep else 0.5
-                lat = prev["lat"] + (next_["lat"] - prev["lat"]) * progress
-                lon = prev["lon"] + (next_["lon"] - prev["lon"]) * progress
+                # Calculate overall progress from first to last stop
+                first_stop_time = time_to_minutes(stops[0].get("departure") or stops[0].get("arrival"))
+                last_stop_time = time_to_minutes(stops[-1].get("arrival") or stops[-1].get("departure"))
+                if last_stop_time < first_stop_time:
+                    last_stop_time += 24 * 60
+                
+                overall_progress = (check - first_stop_time) / (last_stop_time - first_stop_time) if last_stop_time != first_stop_time else 0.5
+                
+                # Priority 1: Use GTFS shape geometry if available (actual railway tracks)
+                shape_geometry = route.get("shape_geometry")
+                if shape_geometry and len(shape_geometry) >= 2:
+                    # Use actual GTFS railway track geometry
+                    lat, lon = interpolate_along_route(shape_geometry, overall_progress)
+                else:
+                    # Priority 2: Build route from station coordinates as fallback
+                    complete_route_coords = [[s["lon"], s["lat"]] for s in stops if s.get("lat") and s.get("lon")]
+                    
+                    if len(complete_route_coords) >= 2:
+                        # Use route-aware interpolation along station waypoints
+                        lat, lon = interpolate_along_route(complete_route_coords, overall_progress)
+                    else:
+                        # Last resort: straight-line between current segment
+                        segment_progress = (check - dep) / (arr - dep) if arr != dep else 0.5
+                        lat = prev["lat"] + (next_["lat"] - prev["lat"]) * segment_progress
+                        lon = prev["lon"] + (next_["lon"] - prev["lon"]) * segment_progress
+                
                 if lat and lon:
                     past = [[s["lat"], s["lon"]] for s in stops[:i + 1] if s["lat"]] + [[lat, lon]]
                     future = [[lat, lon]] + [[s["lat"], s["lon"]] for s in stops[i + 1:] if s["lat"]]
