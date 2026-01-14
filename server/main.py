@@ -832,7 +832,6 @@ async def get_all_stations():
 async def departures(station: str = Query(...), stopId: Optional[str] = None, 
                     stopIds: Optional[str] = None, limit: int = Query(20, le=100), offset: int = Query(0)):
     """Get departures for a station."""
-    """Get departures for a station."""
     # Use proper German timezone
     now = datetime.now(ZoneInfo("Europe/Berlin"))
     current_datetime = f"{now.strftime('%Y%m%d')}T{now.strftime('%H:%M:%S')}"
@@ -1055,8 +1054,12 @@ async def db_stats():
 @app.get("/api/active-trains")
 async def get_active_trains(stationId: Optional[str] = None):
     """Get currently active trains with interpolated positions."""
+    print(f"\n[API] Getting active trains for stationId: {stationId}")
+    print(f"[API] trip_routes_cache size: {len(trip_routes_cache)}")
+    
     now = datetime.now(timezone.utc) + timedelta(hours=1)
     current_minutes = now.hour * 60 + now.minute
+    print(f"[API] Current time: {now}, current_minutes: {current_minutes}")
     
     def time_to_minutes(t: str) -> int:
         if not t:
@@ -1180,12 +1183,16 @@ async def get_active_trains(stationId: Optional[str] = None):
                     trains.append({
                         "tripId": trip_id, "line": route["line"], "direction": route["direction"],
                         "routeType": route.get("route_type", "ICE"), "position": [lat, lon],
-                        "progress": round(progress, 2), "prevStop": prev["name"], "nextStop": next_["name"],
+                        "progress": round(overall_progress, 2), "prevStop": prev["name"], "nextStop": next_["name"],
                         "departureTime": prev.get("departure"), "arrivalTime": next_.get("arrival"),
                         "pastRoute": past, "futureRoute": future,
                         "delay": delay
                     })
                 break
+    
+    print(f"[API] Found {len(trains)} active trains")
+    if trains:
+        print(f"[API] First train: {trains[0]}")
     return trains[:100]
 
 

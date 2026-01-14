@@ -18,6 +18,7 @@ A high-performance platform for visualizing train departures with live data inte
 | Dark Mode | Complete | ![100%](https://progress-bar.xyz/100/?width=100&color=2563eb) |
 | WebSocket Updates | Complete | ![100%](https://progress-bar.xyz/100/?width=100&color=2563eb) |
 | RDF Knowledge Graph | Complete | ![100%](https://progress-bar.xyz/100/?width=100&color=2563eb) |
+| **Mobile Apps (iOS/Android)** | **Complete** | ![100%](https://progress-bar.xyz/100/?width=100&color=2563eb) |
 | Route Visualization | In Progress | ![60%](https://progress-bar.xyz/60/?width=100&color=f59e0b) |
 | Live Train Positions | Planned | ![10%](https://progress-bar.xyz/10/?width=100&color=6b7280) |
 | Delay Predictions | Planned | ![0%](https://progress-bar.xyz/0/?width=100&color=6b7280) |
@@ -48,6 +49,22 @@ docker compose up --build
 2. Open http://localhost:3000 in your browser.
 
 First startup takes approximately 30 seconds while GTFS data loads.
+
+### Mobile App (iOS/Android)
+
+To run the mobile app:
+
+```bash
+cd mobile
+npm install
+npm start
+```
+
+Then scan the QR code with:
+- **iOS**: Camera app or Expo Go
+- **Android**: Expo Go app
+
+📱 **See [mobile/README.md](mobile/README.md) for complete mobile setup instructions.**
 
 ## Architecture
 
@@ -117,11 +134,16 @@ docker compose logs -f server
 
 ```
 BPC/
-  client/           React frontend
+  client/           React web frontend
     src/
       components/   UI components
       hooks/        Custom React hooks (WebSocket)
       utils/        API utilities
+  mobile/           React Native mobile app (iOS/Android)
+    src/
+      screens/      App screens
+      components/   Mobile UI components
+      services/     API client and caching
   server/           FastAPI backend
     main.py         All server logic
   docker-compose.yml

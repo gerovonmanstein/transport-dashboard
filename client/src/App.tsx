@@ -46,10 +46,15 @@ export default function App() {
     const loadActiveTrains = useCallback(async (stationId?: string) => {
         try {
             const params = stationId ? `?stationId=${stationId}` : ''
+            console.log('[App] Loading active trains for station:', stationId, 'URL:', `/api/active-trains${params}`)
             const response = await fetch(`/api/active-trains${params}`)
             if (response.ok) {
                 const trains: ActiveTrain[] = await response.json()
+                console.log('[App] Loaded active trains:', trains.length, 'trains')
+                console.log('[App] Train data:', trains)
                 setActiveTrains(trains)
+            } else {
+                console.error('[App] Failed to load active trains:', response.status, response.statusText)
             }
         } catch (e) {
             console.error('Error loading active trains:', e)
@@ -255,8 +260,14 @@ export default function App() {
 
     // Update markers when active trains change
     useEffect(() => {
+        console.log('[App] Active trains changed, count:', activeTrains.length)
+        console.log('[App] mapRef.current exists:', !!mapRef.current)
         if (mapRef.current && activeTrains.length > 0) {
+            console.log('[App] Adding train markers to map')
             mapRef.current.addTrainMarkers(activeTrains, handleTrainClick)
+        } else if (mapRef.current && activeTrains.length === 0) {
+            console.log('[App] No active trains, clearing markers')
+            mapRef.current.clearTrainLayers()
         }
     }, [activeTrains, handleTrainClick])
 

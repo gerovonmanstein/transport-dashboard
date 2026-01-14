@@ -1,0 +1,3 @@
+// This is a 10x10 PNG with transparency - red dot with white border
+// Generated programmatically to ensure proper transparency
+export const MARKER_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAABHNCSVQICAgIfAhkiAAAAAlwSFlzAAAAdgAAAHYBTnsmCAAAABl0RVh0U29mdHdhcmUAd3d3Lmlua3NjYXBlLm9yZ5vuPBoAAABXSURBVBiVY/hPAGD4TwRmIBqAFDAyMv5nYGD4D5IHyYPkQeIg/4PEQepB8iD/g9TBFILkQeIgcZA4SBykDiQOEgepg4mD5EHiIHGQOEgcpB7GBgCAow1o8ryiPgAAAABJRU5ErkJggg==';
