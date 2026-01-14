@@ -3,15 +3,16 @@ import { View, StyleSheet, FlatList, useColorScheme } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { DepartureItem } from '../components/DepartureItem';
 import { LoadingState, ErrorState, EmptyState } from '../components/States';
-import api from '../services/api';
+import api, { Departure } from '../services/api';
 import { getPlatformTheme } from '../theme/platformTheme';
 
 interface Props {
     stationName: string;
     compact?: boolean;
+    onDeparturePress?: (departure: Departure) => void;
 }
 
-export const DeparturesScreen: React.FC<Props> = ({ stationName, compact = false }) => {
+export const DeparturesScreen: React.FC<Props> = ({ stationName, compact = false, onDeparturePress }) => {
     const colorScheme = useColorScheme();
     const isDark = colorScheme === 'dark';
     const theme = getPlatformTheme(isDark);
@@ -43,7 +44,12 @@ export const DeparturesScreen: React.FC<Props> = ({ stationName, compact = false
             <FlatList
                 data={departures}
                 keyExtractor={(item, index) => `dep-${item.line}-${item.plannedTime}-${index}`}
-                renderItem={({ item }) => <DepartureItem departure={item} />}
+                renderItem={({ item }) => (
+                    <DepartureItem
+                        departure={item}
+                        onPress={onDeparturePress ? () => onDeparturePress(item) : undefined}
+                    />
+                )}
                 showsVerticalScrollIndicator={true}
                 contentContainerStyle={styles.listContent}
             />
@@ -61,3 +67,4 @@ const styles = StyleSheet.create({
 });
 
 export default DeparturesScreen;
+

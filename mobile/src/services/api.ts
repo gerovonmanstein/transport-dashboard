@@ -18,6 +18,29 @@ export interface Departure {
     routeType?: string;
 }
 
+export interface ActiveTrain {
+    tripId: string;
+    line: string;
+    direction: string;
+    routeType: string;
+    position: [number, number];
+    progress: number;
+    prevStop: string;
+    nextStop: string;
+    departureTime?: string;
+    arrivalTime?: string;
+    pastRoute: [number, number][];
+    futureRoute: [number, number][];
+    delay?: number | null;
+}
+
+export interface TrainRoute {
+    line: string;
+    direction: string;
+    geometry: [number, number][];
+    stops: Array<{ name: string; lat: number; lon: number }>;
+}
+
 export interface ServerStatus {
     apiServer: {
         ready: boolean;
@@ -215,6 +238,38 @@ class TransportAPI {
         } catch (error) {
             console.error('Failed to get GTFS stats:', error);
             throw error;
+        }
+    }
+
+    /**
+     * Get active trains with positions
+     */
+    async getActiveTrains(stationId?: string): Promise<ActiveTrain[]> {
+        try {
+            const params = stationId ? { stationId } : {};
+            const response = await this.client.get('/api/active-trains', { params });
+            return response.data || [];
+        } catch (error) {
+            console.error('Failed to get active trains:', error);
+            return [];
+        }
+    }
+
+    /**
+     * Get routed geometry for a train
+     */
+    async getTrainRoute(line: string, direction: string): Promise<TrainRoute | null> {
+        try {
+            const response = await this.client.get(
+                `/api/train-route/${encodeURIComponent(line)}/${encodeURIComponent(direction)}`
+            );
+            if (response.data?.geometry) {
+                return response.data;
+            }
+            return null;
+        } catch (error) {
+            console.error('Failed to get train route:', error);
+            return null;
         }
     }
 }
