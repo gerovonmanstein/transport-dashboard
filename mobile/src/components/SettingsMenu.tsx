@@ -30,11 +30,15 @@ export const SettingsMenu: React.FC<Props> = ({ onDisconnect, onSystemStatus, on
             styles.menu,
             Platform.OS === 'android' && { backgroundColor: theme.elevated }
         ]}>
-            <TouchableOpacity style={styles.menuItem} onPress={onToggleMapType}>
-                <Ionicons name="map-outline" size={22} color={theme.primary} />
-                <Text style={[styles.menuText, { color: theme.text }]}>{mapLabel}</Text>
-            </TouchableOpacity>
-            <View style={[styles.divider, { backgroundColor: theme.separator }]} />
+            {Platform.OS !== 'android' && (
+                <>
+                    <TouchableOpacity style={styles.menuItem} onPress={onToggleMapType}>
+                        <Ionicons name="map-outline" size={22} color={theme.primary} />
+                        <Text style={[styles.menuText, { color: theme.text }]}>{mapLabel}</Text>
+                    </TouchableOpacity>
+                    <View style={[styles.divider, { backgroundColor: theme.separator }]} />
+                </>
+            )}
             <TouchableOpacity style={styles.menuItem} onPress={onSystemStatus}>
                 <Ionicons name="information-circle-outline" size={22} color={theme.primary} />
                 <Text style={[styles.menuText, { color: theme.text }]}>System Status</Text>
