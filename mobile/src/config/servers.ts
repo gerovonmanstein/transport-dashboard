@@ -9,7 +9,7 @@ export interface ServerConfig {
 export const DEFAULT_SERVERS: Record<string, ServerConfig> = {
     hosted: {
         name: 'Official Server',
-        url: 'http://192.168.178.132:8080',
+        url: 'https://trains.onthewifi.com',
         description: 'Recommended for most users. Always up-to-date.',
         icon: '☁️',
         isDefault: true,

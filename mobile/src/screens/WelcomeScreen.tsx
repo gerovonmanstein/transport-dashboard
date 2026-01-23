@@ -53,7 +53,7 @@ export const WelcomeScreen: React.FC<Props> = ({ onComplete }) => {
     };
 
     const handleSelectHosted = () => {
-        handleConnectToServer('http://192.168.178.132:8080');
+        handleConnectToServer('https://trains.onthewifi.com');
     };
 
     const handleConnectCustom = () => {

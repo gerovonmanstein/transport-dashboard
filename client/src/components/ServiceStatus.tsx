@@ -452,7 +452,7 @@ export default function ServiceStatus({ darkMode, status }: Props) {
                 padding: '8px',
                 borderTop: `1px solid ${theme.cardBorder}`,
             }}>
-                Transport Knowledge Graph • ICE/IC/EC (v3.1)
+                Transport Tracker • ICE/IC/EC (v3.1)
             </div>
         </div>
     )

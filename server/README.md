@@ -1,6 +1,6 @@
 # Transport Dashboard Server
 
-FastAPI backend for the Transport Knowledge Graph Dashboard.
+FastAPI backend for Transport Tracker.
 
 ## Technology Stack
 

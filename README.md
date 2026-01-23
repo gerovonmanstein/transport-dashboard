@@ -1,4 +1,4 @@
-# Transport Knowledge Graph Dashboard
+# Transport Tracker
 
 **Real-time train departure information for Germany, powered by semantic web technology.**
 
