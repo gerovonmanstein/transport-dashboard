@@ -7,6 +7,8 @@ import {
     TextInput,
     useColorScheme,
     ActivityIndicator,
+    Platform,
+    Alert,
     Dimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -33,11 +35,17 @@ export const WelcomeScreen: React.FC<Props> = ({ onComplete }) => {
     const [error, setError] = useState('');
 
     const handleConnectToServer = async (url: string) => {
+        console.log(`[Debug] connecting to ${url}`);
+        // Alert.alert('Debug', `Connecting to: ${url}`);
+
         setIsConnecting(true);
         setError('');
 
         try {
+            console.log('[Debug] calling api.testConnection');
             const isValid = await api.testConnection(url);
+            console.log(`[Debug] isValid: ${isValid}`);
+
             if (!isValid) {
                 throw new Error('Could not connect to server');
             }
@@ -46,6 +54,8 @@ export const WelcomeScreen: React.FC<Props> = ({ onComplete }) => {
             await AsyncStorage.setItem('serverConfig', JSON.stringify({ url }));
             onComplete();
         } catch (err) {
+            console.error('[Debug] Connection error:', err);
+            // Alert.alert('Debug', `Error: ${JSON.stringify(err)}`);
             setError('Connection failed. Please check the URL and try again.');
         } finally {
             setIsConnecting(false);
@@ -53,7 +63,7 @@ export const WelcomeScreen: React.FC<Props> = ({ onComplete }) => {
     };
 
     const handleSelectHosted = () => {
-        handleConnectToServer('http://192.168.178.132:8080');
+        handleConnectToServer('https://trains.onthewifi.com');
     };
 
     const handleConnectCustom = () => {
@@ -253,8 +263,8 @@ const styles = StyleSheet.create({
     content: {
         flex: 1,
         padding: spacing.lg,
-        justifyContent: 'center',
-        gap: spacing.md,
+        paddingTop: spacing.xl,
+        justifyContent: 'flex-start',
     },
     cardWrapper: {
         marginBottom: spacing.md,
@@ -314,8 +324,8 @@ const styles = StyleSheet.create({
     },
     buttonRow: {
         flexDirection: 'row',
-        gap: spacing.sm,
         width: '100%',
+        marginTop: spacing.sm,
     },
     button: {
         flex: 1,
@@ -325,9 +335,12 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         borderWidth: 1,
         borderColor: 'rgba(255, 255, 255, 0.4)',
+        marginLeft: spacing.xs,
     },
     buttonSecondary: {
         backgroundColor: 'transparent',
+        marginLeft: 0,
+        marginRight: spacing.xs,
     },
     buttonText: {
         ...typography.headline,
