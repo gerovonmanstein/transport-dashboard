@@ -1,0 +1,20 @@
+{
+    email my-email@example.com
+}
+
+trains.onthewifi.com {
+    # Reverse proxy /api/ requests to the backend server (preserve path)
+    handle /api/* {
+        reverse_proxy server:8080
+    }
+
+    # Reverse proxy websocket requests (preserve path)
+    handle /ws/* {
+        reverse_proxy server:8080
+    }
+
+    # Reverse proxy all other requests to the frontend
+    handle {
+        reverse_proxy client:80
+    }
+}

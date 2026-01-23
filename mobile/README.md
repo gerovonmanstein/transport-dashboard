@@ -342,7 +342,7 @@ Before deploying to production:
 
 ## 📄 License
 
-This project is part of the Transport Knowledge Graph Dashboard.
+This project is part of Transport Tracker.
 
 ---
 

@@ -1,6 +1,6 @@
 # Transport Dashboard Client
 
-React frontend for the Transport Knowledge Graph Dashboard.
+React frontend for Transport Tracker.
 
 ## Technology Stack
 

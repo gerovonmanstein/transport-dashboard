@@ -1,6 +1,6 @@
 # Changelog
 
-## Transport Knowledge Graph Dashboard
+## Transport Tracker
 
 A complete data engineering pipeline that converts public transport data (GTFS + Official DB API) into RDF triples and provides an interactive web dashboard for visualization.
 

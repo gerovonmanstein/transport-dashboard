@@ -1,0 +1,279 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="AutoImportSettings">
+    <option name="autoReloadType" value="SELECTIVE" />
+  </component>
+  <component name="ChangeListManager">
+    <list default="true" id="961c91d0-6e9a-48a0-8989-342b71e836a0" name="Changes" comment="example transstop" />
+    <option name="SHOW_DIALOG" value="false" />
+    <option name="HIGHLIGHT_CONFLICTS" value="true" />
+    <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
+    <option name="LAST_RESOLUTION" value="IGNORE" />
+  </component>
+  <component name="Git.Settings">
+    <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
+  </component>
+  <component name="McpProjectServerCommands">
+    <commands />
+    <urls />
+  </component>
+  <component name="ProjectColorInfo">{
+  &quot;customColor&quot;: &quot;&quot;,
+  &quot;associatedIndex&quot;: 5
+}</component>
+  <component name="ProjectId" id="38VzQFRdC1ICM1dPutaJnEkaYwK" />
+  <component name="ProjectViewState">
+    <option name="hideEmptyMiddlePackages" value="true" />
+    <option name="showLibraryContents" value="true" />
+  </component>
+  <component name="PropertiesComponent">{
+  &quot;keyToString&quot;: {
+    &quot;ModuleVcsDetector.initialDetectionPerformed&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.MCP Project settings loaded&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.git.unshallow&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.typescript.service.memoryLimit.init&quot;: &quot;true&quot;,
+    &quot;com.intellij.ml.llm.matterhorn.ej.ui.settings.DefaultModelSelectionForGA.v1&quot;: &quot;true&quot;,
+    &quot;git-widget-placeholder&quot;: &quot;master&quot;,
+    &quot;junie.onboarding.icon.badge.shown&quot;: &quot;true&quot;,
+    &quot;kotlin-language-version-configured&quot;: &quot;true&quot;,
+    &quot;node.js.detected.package.eslint&quot;: &quot;true&quot;,
+    &quot;node.js.detected.package.tslint&quot;: &quot;true&quot;,
+    &quot;node.js.selected.package.eslint&quot;: &quot;(autodetect)&quot;,
+    &quot;node.js.selected.package.tslint&quot;: &quot;(autodetect)&quot;,
+    &quot;nodejs_package_manager_path&quot;: &quot;npm&quot;,
+    &quot;to.speed.mode.migration.done&quot;: &quot;true&quot;,
+    &quot;vue.rearranger.settings.migration&quot;: &quot;true&quot;
+  }
+}</component>
+  <component name="SharedIndexes">
+    <attachedChunks>
+      <set>
+        <option value="bundled-jdk-30f59d01ecdd-26cb7f24e5b0-intellij.indexing.shared.core-IU-253.29346.240" />
+        <option value="bundled-js-predefined-d6986cc7102b-9b0f141eb926-JavaScript-IU-253.29346.240" />
+      </set>
+    </attachedChunks>
+  </component>
+  <component name="TaskManager">
+    <task active="true" id="Default" summary="Default task">
+      <changelist id="961c91d0-6e9a-48a0-8989-342b71e836a0" name="Changes" comment="" />
+      <created>1768899507861</created>
+      <option name="number" value="Default" />
+      <option name="presentableId" value="Default" />
+      <updated>1768899507861</updated>
+      <workItem from="1768899509016" duration="8724000" />
+      <workItem from="1769169638347" duration="63000" />
+    </task>
+    <task id="LOCAL-00001" summary="New citation">
+      <option name="closed" value="true" />
+      <created>1768899637359</created>
+      <option name="number" value="00001" />
+      <option name="presentableId" value="LOCAL-00001" />
+      <option name="project" value="LOCAL" />
+      <updated>1768899637359</updated>
+    </task>
+    <task id="LOCAL-00002" summary="2.1">
+      <option name="closed" value="true" />
+      <created>1768900314425</created>
+      <option name="number" value="00002" />
+      <option name="presentableId" value="LOCAL-00002" />
+      <option name="project" value="LOCAL" />
+      <updated>1768900314425</updated>
+    </task>
+    <task id="LOCAL-00003" summary="errors fixed">
+      <option name="closed" value="true" />
+      <created>1768900464760</created>
+      <option name="number" value="00003" />
+      <option name="presentableId" value="LOCAL-00003" />
+      <option name="project" value="LOCAL" />
+      <updated>1768900464760</updated>
+    </task>
+    <task id="LOCAL-00004" summary="image as flow">
+      <option name="closed" value="true" />
+      <created>1768901159495</created>
+      <option name="number" value="00004" />
+      <option name="presentableId" value="LOCAL-00004" />
+      <option name="project" value="LOCAL" />
+      <updated>1768901159495</updated>
+    </task>
+    <task id="LOCAL-00005" summary="2.2">
+      <option name="closed" value="true" />
+      <created>1768901674992</created>
+      <option name="number" value="00005" />
+      <option name="presentableId" value="LOCAL-00005" />
+      <option name="project" value="LOCAL" />
+      <updated>1768901674992</updated>
+    </task>
+    <task id="LOCAL-00006" summary="2.2">
+      <option name="closed" value="true" />
+      <created>1768901931620</created>
+      <option name="number" value="00006" />
+      <option name="presentableId" value="LOCAL-00006" />
+      <option name="project" value="LOCAL" />
+      <updated>1768901931620</updated>
+    </task>
+    <task id="LOCAL-00007" summary="2.2">
+      <option name="closed" value="true" />
+      <created>1768902598032</created>
+      <option name="number" value="00007" />
+      <option name="presentableId" value="LOCAL-00007" />
+      <option name="project" value="LOCAL" />
+      <updated>1768902598032</updated>
+    </task>
+    <task id="LOCAL-00008" summary="5.2">
+      <option name="closed" value="true" />
+      <created>1768903067428</created>
+      <option name="number" value="00008" />
+      <option name="presentableId" value="LOCAL-00008" />
+      <option name="project" value="LOCAL" />
+      <updated>1768903067428</updated>
+    </task>
+    <task id="LOCAL-00009" summary="formatting issues">
+      <option name="closed" value="true" />
+      <created>1768903464513</created>
+      <option name="number" value="00009" />
+      <option name="presentableId" value="LOCAL-00009" />
+      <option name="project" value="LOCAL" />
+      <updated>1768903464513</updated>
+    </task>
+    <task id="LOCAL-00010" summary="formatting issues">
+      <option name="closed" value="true" />
+      <created>1768903907476</created>
+      <option name="number" value="00010" />
+      <option name="presentableId" value="LOCAL-00010" />
+      <option name="project" value="LOCAL" />
+      <updated>1768903907476</updated>
+    </task>
+    <task id="LOCAL-00011" summary="fixed heading - heading">
+      <option name="closed" value="true" />
+      <created>1768904153193</created>
+      <option name="number" value="00011" />
+      <option name="presentableId" value="LOCAL-00011" />
+      <option name="project" value="LOCAL" />
+      <updated>1768904153193</updated>
+    </task>
+    <task id="LOCAL-00012" summary="shorter section 2.1">
+      <option name="closed" value="true" />
+      <created>1768904494872</created>
+      <option name="number" value="00012" />
+      <option name="presentableId" value="LOCAL-00012" />
+      <option name="project" value="LOCAL" />
+      <updated>1768904494872</updated>
+    </task>
+    <task id="LOCAL-00013" summary="shorter section conclusion">
+      <option name="closed" value="true" />
+      <created>1768904805495</created>
+      <option name="number" value="00013" />
+      <option name="presentableId" value="LOCAL-00013" />
+      <option name="project" value="LOCAL" />
+      <updated>1768904805495</updated>
+    </task>
+    <task id="LOCAL-00014" summary="every heading has some text">
+      <option name="closed" value="true" />
+      <created>1768904879080</created>
+      <option name="number" value="00014" />
+      <option name="presentableId" value="LOCAL-00014" />
+      <option name="project" value="LOCAL" />
+      <updated>1768904879080</updated>
+    </task>
+    <task id="LOCAL-00015" summary="hmmm">
+      <option name="closed" value="true" />
+      <created>1768909167000</created>
+      <option name="number" value="00015" />
+      <option name="presentableId" value="LOCAL-00015" />
+      <option name="project" value="LOCAL" />
+      <updated>1768909167000</updated>
+    </task>
+    <task id="LOCAL-00016" summary="shorter last part">
+      <option name="closed" value="true" />
+      <created>1768910276328</created>
+      <option name="number" value="00016" />
+      <option name="presentableId" value="LOCAL-00016" />
+      <option name="project" value="LOCAL" />
+      <updated>1768910276328</updated>
+    </task>
+    <task id="LOCAL-00017" summary="shorter last part">
+      <option name="closed" value="true" />
+      <created>1768910470286</created>
+      <option name="number" value="00017" />
+      <option name="presentableId" value="LOCAL-00017" />
+      <option name="project" value="LOCAL" />
+      <updated>1768910470286</updated>
+    </task>
+    <task id="LOCAL-00018" summary="update on abbreviation">
+      <option name="closed" value="true" />
+      <created>1768911002997</created>
+      <option name="number" value="00018" />
+      <option name="presentableId" value="LOCAL-00018" />
+      <option name="project" value="LOCAL" />
+      <updated>1768911002997</updated>
+    </task>
+    <task id="LOCAL-00019" summary="update on abbreviation">
+      <option name="closed" value="true" />
+      <created>1768911265299</created>
+      <option name="number" value="00019" />
+      <option name="presentableId" value="LOCAL-00019" />
+      <option name="project" value="LOCAL" />
+      <updated>1768911265299</updated>
+    </task>
+    <task id="LOCAL-00020" summary="update on abbreviation">
+      <option name="closed" value="true" />
+      <created>1768911393066</created>
+      <option name="number" value="00020" />
+      <option name="presentableId" value="LOCAL-00020" />
+      <option name="project" value="LOCAL" />
+      <updated>1768911393066</updated>
+    </task>
+    <task id="LOCAL-00021" summary="cachedroute">
+      <option name="closed" value="true" />
+      <created>1768911945281</created>
+      <option name="number" value="00021" />
+      <option name="presentableId" value="LOCAL-00021" />
+      <option name="project" value="LOCAL" />
+      <updated>1768911945281</updated>
+    </task>
+    <task id="LOCAL-00022" summary="example transstop">
+      <option name="closed" value="true" />
+      <created>1768912141509</created>
+      <option name="number" value="00022" />
+      <option name="presentableId" value="LOCAL-00022" />
+      <option name="project" value="LOCAL" />
+      <updated>1768912141509</updated>
+    </task>
+    <option name="localTasksCounter" value="23" />
+    <servers />
+  </component>
+  <component name="TypeScriptGeneratedFilesManager">
+    <option name="version" value="3" />
+  </component>
+  <component name="Vcs.Log.Tabs.Properties">
+    <option name="TAB_STATES">
+      <map>
+        <entry key="MAIN">
+          <value>
+            <State />
+          </value>
+        </entry>
+      </map>
+    </option>
+  </component>
+  <component name="VcsManagerConfiguration">
+    <MESSAGE value="New citation" />
+    <MESSAGE value="2.1" />
+    <MESSAGE value="errors fixed" />
+    <MESSAGE value="image as flow" />
+    <MESSAGE value="2.2" />
+    <MESSAGE value="5.2" />
+    <MESSAGE value="formatting issues" />
+    <MESSAGE value="fixed heading - heading" />
+    <MESSAGE value="shorter section 2.1" />
+    <MESSAGE value="shorter section conclusion" />
+    <MESSAGE value="every heading has some text" />
+    <MESSAGE value="hmmm" />
+    <MESSAGE value="shorter last part" />
+    <MESSAGE value="update on abbreviation" />
+    <MESSAGE value="cachedroute" />
+    <MESSAGE value="example transstop" />
+    <option name="LAST_COMMIT_MESSAGE" value="example transstop" />
+  </component>
+</project>

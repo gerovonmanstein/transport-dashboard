@@ -1,0 +1,478 @@
+%%
+% This is an Overleaf template for scientific articles and reports
+% using the TUM Corporate Desing https://www.tum.de/cd
+%
+% For further details on how to use the template, take a look at our
+% GitLab repository and browse through our test documents
+% https://gitlab.lrz.de/latex4ei/tum-templates.
+%
+% The tumarticle class is based on the KOMA-Script class scrartcl.
+% If you need further customization please consult the KOMA-Script guide
+% https://ctan.org/pkg/koma-script.
+% Additional class options are passed down to the base class.
+%
+% If you encounter any bugs or undesired behaviour, please raise an issue
+% in our GitLab repository
+% https://gitlab.lrz.de/latex4ei/tum-templates/issues
+% and provide a description and minimal working example of your problem.
+%%
+
+
+\documentclass[
+  english,        % define the document language (english, german)
+  font=times,     % define main text font (helvet, times, palatino, libertine)
+  twocolumn,      % use onecolumn or twocolumn layout
+]{tumarticle}
+
+
+% load additional packages
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{microtype}  % Better typography
+\usepackage{array}      % Better table formatting
+\usetikzlibrary{shapes.geometric, arrows, positioning}
+
+% Code listing setup - improved for readability
+\lstset{
+    basicstyle=\ttfamily\footnotesize,
+    keywordstyle=\color{TUMBlue}\bfseries,
+    commentstyle=\color{gray}\itshape,
+    stringstyle=\color{TUMOrange},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    stepnumber=1,
+    numbersep=8pt,
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    frame=lines,
+    rulecolor=\color{TUMBlue!30},
+    tabsize=2,
+    captionpos=b,
+    breaklines=true,
+    breakatwhitespace=true,
+    columns=flexible,
+    xleftmargin=10pt,
+    xrightmargin=5pt,
+    framexleftmargin=8pt,
+    aboveskip=15pt,
+    belowskip=10pt,
+}
+
+% Better spacing
+\setlength{\parskip}{0.3em}
+\renewcommand{\arraystretch}{1.3}
+
+
+% article metadata
+\title{Public transport dashboard using RDF and public APIs}
+\subtitle{Bachelor Practical Course Data Engineering (INHN0021)}
+
+\author[affil=1, orcid=0009-0005-1094-3357, email=konstantin.colovic@tum.de]{Konstantin Čolović}
+\author[affil=1, orcid=0009-0006-3234-4651, email=gero.von.manstein@tum.de]{Gero Julius Arthur von Lewinski genannt von Manstein}
+\author[affil=1, orcid=0009-0006-0232-8677, email=samuel.garcia@tum.de]{Samuel García Vázquez\thanks{Supervisor} }
+
+\affil[mark=1]{\theDepartmentName, \theUniversityName}
+
+\date{January 20, 2026}
+
+
+\begin{document}
+
+\sloppy
+
+\maketitle
+
+\begin{abstract}
+This project transforms publicly available transport data into a knowledge graph and visualizes it through an interactive application, using RDF. For simplicity, the project focuses on German long-distance trains using both GTFS static data and Deutsche Bahn's official API. The implementation highlights the potential of semantic technologies for transport information systems, achieving query times under 100ms and processing approximately 30,000 RDF triples across 439 stations.
+\end{abstract}
+
+\section{Abbreviations}
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}p{1.8cm}p{5.8cm}@{}}
+\toprule
+\textbf{Abbreviation} & \textbf{Definition} \\
+\midrule
+DB & Deutsche Bahn \\
+EC & EuroCity \\
+GTFS & General Transit Feed Specification \\
+IC & InterCity \\
+ICE & InterCity Express \\
+IRI & Internationalized Resource Identifier \\
+ML & Machine Learning \\
+RDF & Resource Description Framework \\
+REST & Representational State Transfer \\
+SPARQL & SPARQL Protocol and RDF Query Language \\
+UX & User Experience \\
+W3C & World Wide Web Consortium \\
+XML & Extensible Markup Language \\
+XSD & XML Schema Definition \\
+YARRRML & Yet Another RDF Mapping Language \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Introduction}
+
+The mandatory digitization of public transport in the European Union has led to an increase in the availability of real-time data through public APIs. Transport companies such as Deutsche Bahn and many other public transport operators provide their schedule data free of charge. Using these sources, new and flexible applications can be developed.
+
+\subsection{Motivation and Objectives}
+
+The project addresses the growing demand for transparent transport information systems. Unlike proprietary solutions, the use of semantic technologies enables data integration from various sources and provides standardized query options via SPARQL. The goal is to implement a complete pipeline that transforms public transport data into a knowledge graph and visualizes it through an interactive application.
+
+\subsection{Task Description}
+
+The project task is divided into three main components:
+
+\textbf{(1) API Analysis} -- research and evaluation of public transport APIs regarding their functionality and data quality;
+
+\textbf{(2) Knowledge Graph Design} -- development of mappings to convert API information into RDF triples;
+
+\textbf{(3) Application Development} -- implementation of a web application for interaction, visualization, and querying the data via SPARQL and REST.
+
+The implemented system focuses on long-distance trains in Germany and offers real-time departure information, interactive map displays, and mobile applications for iOS and Android, highlighting its adaptability.
+
+\section{Theoretical Background}
+
+This section introduces the fundamental concepts and technologies for the project: RDF and knowledge graphs, the GTFS data format, YARRRML mappings, and SPARQL query language.
+
+\subsection{Semantic Web and RDF}
+
+RDF \cite{rdf} is a W3C standard based on subject-predicate-object triples. Knowledge graphs \cite{kg} consist of triples in the form \texttt{$\langle$subject, predicate, object$\rangle$}, where subjects and predicates are IRIs, and objects can be IRIs or literals. An ontology \cite{ke} defines classes, relationships, and axioms for a domain. This project uses a custom ontology for transport data (Table \ref{tab:classes-predicates}).
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}p{3.6cm}p{3.6cm}@{}}
+\toprule
+\textbf{Class} & \textbf{Properties / Predicates} \\
+\midrule
+\texttt{TransportStop} &
+\texttt{hasStopId}, \texttt{hasName}, \texttt{hasLatitude}, \texttt{hasLongitude}
+\\
+\texttt{TransportDeparture} &
+\texttt{hasLine}, \texttt{hasDirection}, \texttt{hasPlannedTime}, \texttt{hasPlatform}, \texttt{hasDelay}
+\\
+\texttt{CachedRoute} &
+\texttt{hasGeometry}, \texttt{hasCacheKey}
+\\
+\texttt{TripRoutesCache} &
+\texttt{hasData}
+\\
+\bottomrule
+\end{tabular}
+\caption{Classes and their associated predicates}
+\label{tab:classes-predicates}
+\end{table}
+
+
+\vspace{0.3em}
+\noindent\textbf{Example:}
+{\small
+\begin{verbatim}
+<stop/631852> a t:TransportStop ;
+  t:hasName "München Hbf" ;
+  t:hasLatitude "48.14" ;
+  t:hasLongitude "11.55" .
+\end{verbatim}
+}
+
+\textbf{Design:} The ontology prioritizes query efficiency and semantic clarity. The \texttt{hasSource} predicate tracks data source (GTFS vs. DB API). XSD datatypes (\texttt{xsd:double}, \texttt{xsd:dateTime}) ensure type safety and efficient SPARQL filtering.
+
+\textbf{Benefits:} RDF provides flexible schema integration without migrations, standardized SPARQL queries for complex pattern matching, and external linking capabilities. The system processes $\sim$30,000 triples across 439 stations with query times $<$100ms.
+
+\subsection{GTFS and YARRRML}
+
+GTFS \cite{gtfs} is an open standard providing information for any method of transport. It contains the following text files: \texttt{stops.txt}, \texttt{routes.txt}, \texttt{trips.txt}, \texttt{stop\_times.txt}, \texttt{calendar.txt}, \texttt{shapes.txt}. The platform GTFS.de offered access to the German static transport data for this project. Previous work on Linked GTFS \cite{linkedgtfs} has demonstrated the benefits of representing transit data as linked data.
+
+The project evolved from an initial implementation using Apache Fuseki with manual Java-based mapping to a declarative approach. YARRRML \cite{yarrrml} is a YAML-based language for defining RDF mappings declaratively, eliminating the need to write explicit SPARQL INSERT queries or conversion code. Morph-KGC \cite{morphkgc}, a Python library, executes these mappings and automatically transforms CSV data into RDF triples. Oxigraph \cite{oxigraph}, a Rust-based SPARQL database, replaced Apache Fuseki due to better performance and a smaller footprint. Listing \ref{lst:yarrrml} demonstrates how CSV columns are mapped to typed RDF predicates:
+
+\begin{lstlisting}[caption={YARRRML Mapping for Stops}, label=lst:yarrrml, float=htbp]
+prefixes:
+  t: http://transport.example.org/ontology#
+  xsd: http://www.w3.org/2001/XMLSchema#
+mappings:
+  stops:
+    sources:
+      - ['data/stops.csv csv']
+    s: http://transport.example.org/stop/...
+       $(stop_id)
+    po:
+      - [a, t:TransportStop]
+      - [t:hasStopId, $(stop_id)]
+      - [t:hasName, $(stop_name)]
+      - [t:hasLatitude, $(stop_lat)]
+      - [t:hasLongitude, $(stop_lon)]
+\end{lstlisting}
+
+\subsection{SPARQL}
+
+SPARQL \cite{sparql} is the standardized query language for RDF data. The project uses SPARQL for querying the database for station, departures, and real-time data. Research on knowledge graphs for public transport \cite{kgpt} has shown the effectiveness of semantic web technologies for this domain.
+
+\section{System Architecture}
+
+This section describes the system architecture, including the container setup, data flow pipeline, and integration points.
+
+\subsection{Overview}
+
+The system follows a modern microservice architecture with three Docker containers (Table \ref{tab:containers}).
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}p{1.8cm}p{3.5cm}c@{}}
+\toprule
+\textbf{Container} & \textbf{Technology} & \textbf{Port} \\
+\midrule
+client & React 18 + Vite + nginx & 3000 \\
+server & FastAPI & 8080 \\
+oxigraph & Oxigraph RDF Store & 3030 \\
+\bottomrule
+\end{tabular}
+\caption{Docker Container Architecture}
+\label{tab:containers}
+\end{table}
+
+\subsection{Data Flow Pipeline}
+
+The system executes an 8-step pipeline at startup:
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{assets/flow.pdf}
+\caption{Data flow pipeline sequence}
+\label{fig:dataflow}
+\end{figure}
+
+\section{Data Sources}
+
+The system integrates data from two complementary sources: GTFS.de for static schedule information and the Deutsche Bahn API for real-time updates.
+
+\subsection{GTFS.de}
+
+The dataset is derived from open German transport data sourced from GTFS.de. It originally contains all public transport within the DB network over a 48-hour period, before being filtered to include only long-distance trains.
+
+\textbf{Unfiltered:} 433,000+ stops, 24,000+ routes, 1.5M+ trips.
+
+\textbf{Filtered:} 439 stops, $\sim$150 routes, $\sim$15,000 trips, $\sim$30,000 departures.
+
+\subsection{Deutsche Bahn API}
+
+The official DB Timetables API \cite{db} provides real-time data with endpoints \texttt{/plan/\{eva\_no\}/\{date\}/\{hour\}} for planned departures in XML and \texttt{/fchg/\{eva\_no\}} for changes such as delays and platform switches. This real-time delay data is used to update the static GTFS information. Each departure receives predicate \texttt{t:hasSource "db\_api"} to distinguish it from GTFS data.
+
+\section{Implementation}
+
+This section details the technical implementation of the system's three main components: the backend server, RDF triple store, and frontend applications.
+
+\subsection{Backend (FastAPI Server)}
+
+The backend implements three core components:
+
+\textbf{(1) GTFS Loader} -- downloading of static data, csv parsing, filtering, route plotting and error handling;
+
+\textbf{(2) DB API Client} -- realtime fetching of delays, XML parsing and merging of dynamic and static data;
+
+\textbf{(3) Caching Layer} -- in-memory caches for trip routes, station data, and route geometries, plus Oxigraph persistence via \texttt{t:TripRoutesCache}.
+
+REST endpoints provide service statistics, station search with Unicode normalization, departures, station lists for map display, train data, and reload triggers (Table \ref{tab:endpoints}).
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}p{3.2cm}cp{2.6cm}@{}}
+\toprule
+\textbf{Endpoint} & \textbf{Method} & \textbf{Function} \\
+\midrule
+/api/status & GET & Service health \& statistics \\
+/api/autocomplete & GET & Station search \\
+/api/departures & GET & Station departures \\
+/api/stations & GET & All stations \\
+/api/gtfs-stats & GET & GTFS statistics \\
+/api/load-gtfs & POST & Manual reload of GTFS data \\
+\bottomrule
+\end{tabular}
+\caption{REST API Endpoints}
+\label{tab:endpoints}
+\end{table}
+
+\subsection{RDF Triple Store}
+
+Oxigraph, an in-memory and persistent RDF store written in Rust, handles typical data volumes of $\sim$30,000 departures and $\sim$450 stations with average query times $<$100ms and batch inserts of 500 triples per request for stability.
+
+\subsection{Frontend and Mobile}
+
+The React 18 frontend uses TypeScript, Vite, Leaflet.js for maps, TanStack Query for state management, and nginx for production serving. Main components:
+
+\textbf{\texttt{Map.tsx}} -- for Leaflet integration with custom markers, two map layers, dark mode; 
+
+\textbf{\texttt{Departures.tsx}} -- for infinite scroll, date separators, 30-second auto-refresh;
+
+\textbf{\texttt{ServiceStatus.tsx}} -- for WebSocket realtime updates and loading badges;
+
+\textbf{\texttt{Autocomplete.tsx}} -- for  search and Unicode normalization.
+
+A React Native mobile app for iOS and Android provides native map rendering, shared API client and offline caching. The final user interface is shown in Figure \ref{fig:finalui}.
+
+\begin{figure*}[htbp]
+\centering
+\includegraphics[width=\textwidth]{assets/screenshot.png}
+\caption{Final user interface showing the interactive map, departure board, and station search functionality}
+\label{fig:finalui}
+\end{figure*}
+
+\section{Results}
+
+The implemented system offers many features and demonstrates high performance across all components.
+
+\subsection{Feature Set}
+
+The system delivers a large set of features for real-time public transport information:
+
+\textbf{Fully Implemented}: 
+\begin{itemize}
+    \item Interactive map
+    \item Station search with autocomplete
+    \item Departure boards
+    \item WebSocket updates
+    \item Knowledge graph
+    \item Mobile apps
+    \item Dark mode and rail visualisation
+    \item Route visualisation
+    \item Live train positions
+\end{itemize}
+
+\textbf{In Development}:
+\begin{itemize}
+    \item Delay predictions
+    \item Extended support to European, local, and regional trains
+\end{itemize}
+
+\subsection{Performance Metrics}
+
+The system demonstrates excellent performance across startup, API response times, and database operations:
+
+\textbf{Startup}:
+\begin{itemize}
+\item Cold start: $\sim$30s
+\item With cache: $\sim$5s  
+\item GTFS download: $\sim$10s
+\item RDF generation: $\sim$15s
+\item Batch insert: $\sim$5s
+\end{itemize}
+
+\textbf{API Response Times}:
+\begin{itemize}
+\item \texttt{/api/stations}: $\sim$50ms
+\item \texttt{/api/departures}: $\sim$100ms
+\item \texttt{/api/autocomplete}: $\sim$30ms
+\item WebSocket: 2s interval
+\end{itemize}
+
+\textbf{Database}:
+\begin{itemize}
+\item Oxigraph volume: $\sim$50 MB with caches
+\item N-Triples: $\sim$2.5 MB of data
+\end{itemize}
+
+\section{Technical Challenges}
+
+During development, several technical challenges were identified and resolved. The following subsections describe the most significant issues and their solutions.
+
+\subsection{Unicode Normalization}
+
+Station search functionality needed to properly handle German umlauts and special characters.
+
+\textbf{Problem}: Umlauts such as München and Köln not found in searches.
+
+\textbf{Solution}: SPARQL \texttt{LCASE()} and Python \texttt{unicodedata.normalize()}.
+
+\subsection{Multiple Stop IDs}
+
+Large stations often have multiple GTFS stop identifiers representing different platforms or areas.
+
+\textbf{Problem}: Munich Central has 3 GTFS Stop IDs for different platforms: 631852, 236315, and 365953.
+
+\textbf{Solution}: Consolidation with \texttt{FILTER(?stopId IN (...))} in SPARQL.
+
+\subsection{WebSocket vs.\ HTTP Polling}
+
+Real-time updates required an efficient communication strategy between frontend and backend.
+
+\textbf{Problem}: HTTP polling every 3s generated 1,200 requests/hour per client. 
+
+\textbf{Solution}: WebSocket reduces to 1 persistent connection, achieving 99.92\% fewer requests.
+
+\section{Discussion and Conclusion}
+
+This project proves RDF's transport viability via a modular semantic pipeline combining API analysis, YARRRML/RDF knowledge graph design, and app development to integrate static GTFS with real-time DB updates.
+
+Key achievements include dual-source data integration, performance optimization with caching, WebSockets, and batch processing. The system currently supports long-distance trains across 439 stations, processing $\sim$30,000 triples with query times $<$100ms.
+
+\textbf{Limitations and Future Work:} German transport ($\sim$1.5M trips) requires database optimization. A planned extension is ML-based delay predictions.
+
+\textbf{Key Insights:}
+
+\textbf{(1) Viability:} Semantic Web technologies are viable for real-world applications; 
+
+\textbf{(2) Modern Rules:} YARRRML and Morph-KGC offer efficient alternatives to manual RDF generation; 
+
+\textbf{(3) WebSockets:} Improvement of performance compared to polling; 
+
+\textbf{(4) Docker Compose:} Ideal for multicontainer development.
+
+The production-ready system offers complete documentation and a modular architecture for future extensions.
+
+\begin{thebibliography}{14}
+
+\bibitem{rdf} 
+Schreiber, G., and Raimond, Y. (Eds.): RDF 1.1 Primer. W3C Working Group Note, February 2014. \url{https://www.w3.org/TR/rdf11-primer/}
+
+\bibitem{sparql} 
+Harris, S., and Seaborne, A. (Eds.): SPARQL 1.1 Query Language. W3C Recommendation, March 2013. \url{https://www.w3.org/TR/sparql11-query/}
+
+\bibitem{gtfs} 
+General Transit Feed Specification (GTFS) Reference. MobilityData, 2024. \url{https://gtfs.org/reference/static/}
+
+\bibitem{yarrrml} 
+Heyvaert, P., De Meester, B., Dimou, A., and Verborgh, R.: YARRRML: A human-friendly text-based representation for declarative generation rules. \url{https://rml.io/yarrrml/spec/}
+
+\bibitem{gtfsde} 
+GTFS.de: German Public Transport (GTFS) Data Repository. \url{https://gtfs.de}
+
+\bibitem{db} 
+Deutsche Bahn (DB) Open Data Portal. \url{https://developers.deutschebahn.com}
+
+\bibitem{oxigraph} 
+Tanon, T. P.: Oxigraph: A SPARQL database written in Rust. \url{https://github.com/oxigraph/oxigraph}
+
+\bibitem{morphkgc} 
+Arenas-Guerrero, J., Chaves-Fraga, D., Toledo, J., Pérez, M. S., and Corcho, O.: Morph-KGC: Scalable knowledge graph materialization with mapping partitions. Semantic Web Journal, 2022.
+
+\bibitem{fastapi} 
+Ramírez, S.: FastAPI framework for building APIs with Python. \url{https://fastapi.tiangolo.com}
+
+\bibitem{react} 
+React: A JavaScript library for building user interfaces. Meta Platforms, Inc. \url{https://react.dev}
+
+\bibitem{leaflet} 
+Agafonkin, V.: Leaflet: An open-source JavaScript library for interactive maps. \url{https://leafletjs.com}
+
+\bibitem{kg}
+Hogan, A., Blomqvist, E., Cochez, M., d'Amato, C., Melo, G. D., Gutierrez, C., Kirrane, S., Gayo, J. E. L., Navigli, R., Neumaier, S., Ngomo, A. C. N., Polleres, A., Rashid, S. M., Rula, A., Schmelzeisen, L., Sequeda, J., Staab, S., and Zimmermann, A.: Knowledge Graphs. ACM Computing Surveys, vol. 54, no. 4, pp. 1--37, July 2021. \url{http://dx.doi.org/10.1145/3447772}
+
+\bibitem{linkedgtfs} 
+Colpaert, P., Chua, A., Verborgh, R., Mannens, E., Van de Walle, R., and Vande Moere, A.: What public transit API logs tell us about travel flows (LinkedGTFS). Proceedings of WWW '16 Companion, pp. 873-878, 2016. \url{https://gdac.uqam.ca/WWW2016-Proceedings/companion/p873.pdf}
+
+\bibitem{kgpt} 
+Lohmann, S., Negru, S., and Bold, D.: Knowledge graphs for representing and analyzing public transportation data. Semantic Web Journal, vol. 11, no. 4, pp. 687-705, 2020. \url{https://dl.acm.org/doi/epdf/10.1145/3681772.3698214}
+
+\bibitem{ke}
+Studer, R. et al. (1998). Knowledge Engineering: Principles and Methods. Data \& Knowledge Engineering, 25, 161-198. \url{https://doi.org/10.1016/S0169-023X(97)00056-6}
+
+\end{thebibliography}
+
+\end{document}

@@ -23,7 +23,7 @@ export default function TopBar({ stationName, darkMode }: Props) {
             }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px' }}>
                 <h1 style={{ fontSize: '18px', fontWeight: 'bold', margin: 0, color: 'inherit' }}>
-                    Transport Knowledge Graph
+                    Transport Tracker
                 </h1>
                 <span style={{ color: darkMode ? '#6b7280' : '#9ca3af' }}>•</span>
                 <span style={{ fontSize: '16px', fontWeight: 500, color: darkMode ? '#4da6ff' : '#0065BD' }}>

@@ -754,13 +754,17 @@ async def update_status_loop():
                 pass
                 
             # 2. Update Cache (preserve sync timestamps)
+            # Check if we have in-memory cached data (faster than Oxigraph query)
+            has_cached_data = len(trip_routes_cache) > 0 and len(stops_cache) > 0
+            
             cached_status.update({
                 "apiServer": {"ready": True, "port": 8080, "name": "FastAPI"},
                 "oxigraph": {"ready": oxigraph_ok, "port": 3030},
-                "stationIndex": {"ready": station_count > 0, "stationCount": station_count},
-                "departureData": {"loaded": departure_count > 0, "count": departure_count},
+                "stationIndex": {"ready": station_count > 0 or has_cached_data, "stationCount": station_count or len(stops_cache)},
+                "departureData": {"loaded": departure_count > 0 or has_cached_data, "count": departure_count},
                 "realtimeData": {"active": bool(rt_delays), "entries": len(rt_delays) + sum(len(v) for v in rt_delays.values() if isinstance(v, dict))},
-                "allServicesReady": oxigraph_ok and station_count > 0 and departure_count > 0,
+                # Ready if we have in-memory cache OR Oxigraph data
+                "allServicesReady": has_cached_data or (oxigraph_ok and station_count > 0 and departure_count > 0),
                 "preloadProgress": preload_progress,
                 "gtfsStats": {"stops": station_count, "routes": len(trip_routes_cache), "departures": departure_count},
                 "dbStats": {"departures": db_dep_count}
@@ -1242,7 +1246,20 @@ async def prefetch_routes(request: Request):
 @app.on_event("startup")
 async def startup():
     print("Server starting...")
-    print("Server starting...")
+    
+    # CRITICAL: Load in-memory cache FIRST before any status checks
+    # This ensures app is usable immediately with cached data
+    print("Loading cached data from Oxigraph...")
+    cache_loaded = await load_trip_routes_cache_from_db()
+    if cache_loaded:
+        print(f"✅ Loaded {len(trip_routes_cache)} trips, {len(stops_cache)} stops from cache - READY!")
+    else:
+        print("⏳ No cache found, will load in background...")
+    
+    # Load routed geometry cache
+    await load_cached_routes_from_db()
+    
+    # Then start background tasks for updates
     asyncio.create_task(update_status_loop())
     asyncio.create_task(background_data_load())
     asyncio.create_task(background_db_fetch())
@@ -1294,7 +1311,14 @@ async def background_data_load():
     
     try:
         print("Background: Checking data freshness...")
-        cache_loaded = await load_trip_routes_cache_from_db()
+        
+        # Check if cache was already loaded in startup (skip redundant load)
+        cache_loaded = len(trip_routes_cache) > 0
+        if not cache_loaded:
+            print("Background: Loading from DB...")
+            cache_loaded = await load_trip_routes_cache_from_db()
+        else:
+            print(f"Background: Using pre-loaded cache ({len(trip_routes_cache)} trips)")
         
         needs_refresh = not cache_loaded
         if cache_loaded and last_gtfs_refresh:
