@@ -3,13 +3,13 @@
 }
 
 trains.onthewifi.com {
-    # Reverse proxy /api/ requests to the backend server
-    handle_path /api/* {
+    # Reverse proxy /api/ requests to the backend server (preserve path)
+    handle /api/* {
         reverse_proxy server:8080
     }
 
-    # Reverse proxy websocket requests
-    handle_path /ws/* {
+    # Reverse proxy websocket requests (preserve path)
+    handle /ws/* {
         reverse_proxy server:8080
     }
 
