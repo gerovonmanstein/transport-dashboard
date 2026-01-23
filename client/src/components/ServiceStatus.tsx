@@ -104,8 +104,8 @@ export default function ServiceStatus({ darkMode, status }: Props) {
                 width: '8px',
                 height: '8px',
                 borderRadius: '50%',
-                background: ready ? theme.success : theme.error,
-                boxShadow: ready ? `0 0 8px ${theme.success}` : `0 0 8px ${theme.error}`,
+                background: ready ? theme.success : theme.warning,
+                boxShadow: ready ? `0 0 8px ${theme.success}` : `0 0 8px ${theme.warning}`,
             }} />
         </div>
     )
@@ -180,19 +180,19 @@ export default function ServiceStatus({ darkMode, status }: Props) {
                     name="FastAPI"
                     logo={<FastAPILogo />}
                     ready={apiServer?.ready ?? false}
-                    detail={`Python Backend • Port ${apiServer?.port || 8080}`}
+                    detail="Backend API"
                 />
                 <ServiceCard
                     name="Oxigraph"
                     logo={<OxigraphLogo />}
                     ready={oxigraph?.ready ?? false}
-                    detail={`Knowledge Graph • Port ${oxigraph?.port || 3030}`}
+                    detail="Knowledge Graph Database"
                 />
                 <ServiceCard
                     name="React + Nginx"
                     logo={<ReactLogo />}
                     ready={true}
-                    detail="Frontend • Port 3000"
+                    detail="Frontend Application"
                 />
             </div>
 
