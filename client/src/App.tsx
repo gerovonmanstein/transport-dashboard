@@ -333,16 +333,9 @@ export default function App() {
                 />
             )}
 
-            {/* Mobile: Integrated Header */}
+            {/* Mobile: Simplified Header */}
             {isMobile && (
                 <div className="mobile-header">
-                    <div className="mobile-header-top">
-                        <h1 className="mobile-header-title">Transport Tracker</h1>
-                        <div className="mobile-header-controls">
-                            <DarkModeToggle darkMode={darkMode} onToggle={() => setDarkMode(!darkMode)} />
-                            <MapTypeToggle mapType={mapType} darkMode={darkMode} onToggle={() => setMapType(m => m === 'street' ? 'railway' : 'street')} />
-                        </div>
-                    </div>
                     <div className="mobile-search-bar">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={darkMode ? '#9ca3af' : '#6b7280'} strokeWidth="2">
                             <circle cx="11" cy="11" r="8" />
@@ -366,6 +359,10 @@ export default function App() {
                                 </svg>
                             </button>
                         )}
+                    </div>
+                    <div className="mobile-header-controls">
+                        <DarkModeToggle darkMode={darkMode} onToggle={() => setDarkMode(!darkMode)} />
+                        <MapTypeToggle mapType={mapType} darkMode={darkMode} onToggle={() => setMapType(m => m === 'street' ? 'railway' : 'street')} />
                     </div>
                 </div>
             )}
