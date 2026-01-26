@@ -11,6 +11,8 @@ import { useStatusWebSocket } from './hooks/useStatusWebSocket'
 import type { Station, Departure, MapRef, ActiveTrain } from './types'
 
 export default function App() {
+    const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
+    const [showMobileSearch, setShowMobileSearch] = useState(false)
     const [selectedStation, setSelectedStation] = useState<Station | null>(null)
     const [departures, setDepartures] = useState<Departure[]>([])
     const [loading, setLoading] = useState(false)
@@ -34,6 +36,15 @@ export default function App() {
         document.documentElement.classList.toggle('dark-mode', darkMode)
         localStorage.setItem('darkMode', String(darkMode))
     }, [darkMode])
+
+    // Detect mobile/desktop breakpoint
+    useEffect(() => {
+        const mediaQuery = window.matchMedia('(max-width: 767px)')
+        const handleChange = (e: MediaQueryListEvent | MediaQueryList) => setIsMobile(e.matches)
+        handleChange(mediaQuery)
+        mediaQuery.addEventListener('change', handleChange)
+        return () => mediaQuery.removeEventListener('change', handleChange)
+    }, [])
 
     useEffect(() => { localStorage.setItem('mapType', mapType) }, [mapType])
 
@@ -284,15 +295,64 @@ export default function App() {
             <TopBar stationName={selectedStation?.name || (safeStatus.allServicesReady ? 'Select a Station' : 'Waiting for services...')} darkMode={darkMode} />
             <DarkModeToggle darkMode={darkMode} onToggle={() => setDarkMode(!darkMode)} />
             <MapTypeToggle mapType={mapType} darkMode={darkMode} onToggle={() => setMapType(m => m === 'street' ? 'railway' : 'street')} />
-            <Filters
-                onStationSelect={handleStationSelect}
-                stationsReady={safeStatus.stationIndex?.ready || false}
-                darkMode={darkMode}
-                showAllStations={showAllStations}
-                onToggleStations={setShowAllStations}
-                showConstruction={showConstructionSites}
-                onToggleConstruction={setShowConstructionSites}
-            />
+
+            {/* Mobile: Search FAB */}
+            {isMobile && (
+                <button
+                    className="mobile-fab mobile-search-fab"
+                    onClick={() => setShowMobileSearch(true)}
+                    aria-label="Search stations"
+                >
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <circle cx="11" cy="11" r="8" />
+                        <path d="m21 21-4.35-4.35" />
+                    </svg>
+                </button>
+            )}
+
+            {/* Mobile: Full-screen search overlay */}
+            {isMobile && showMobileSearch && (
+                <div className="mobile-search-overlay">
+                    <div className="mobile-search-header">
+                        <button
+                            className="mobile-search-back"
+                            onClick={() => setShowMobileSearch(false)}
+                            aria-label="Close search"
+                        >
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke={darkMode ? '#f3f4f6' : '#111827'} strokeWidth="2">
+                                <path d="M19 12H5M12 19l-7-7 7-7" />
+                            </svg>
+                        </button>
+                        <div style={{ flex: 1 }}>
+                            <Filters
+                                onStationSelect={(station) => {
+                                    handleStationSelect(station)
+                                    setShowMobileSearch(false)
+                                }}
+                                stationsReady={safeStatus.stationIndex?.ready || false}
+                                darkMode={darkMode}
+                                showAllStations={showAllStations}
+                                onToggleStations={setShowAllStations}
+                                showConstruction={showConstructionSites}
+                                onToggleConstruction={setShowConstructionSites}
+                            />
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Desktop: Filters panel (hidden on mobile) */}
+            {!isMobile && (
+                <Filters
+                    onStationSelect={handleStationSelect}
+                    stationsReady={safeStatus.stationIndex?.ready || false}
+                    darkMode={darkMode}
+                    showAllStations={showAllStations}
+                    onToggleStations={setShowAllStations}
+                    showConstruction={showConstructionSites}
+                    onToggleConstruction={setShowConstructionSites}
+                />
+            )}
 
             <div className="panel" style={{ right: '16px', top: '50%', transform: 'translateY(-50%)', width: '384px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
