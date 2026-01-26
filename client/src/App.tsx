@@ -421,8 +421,8 @@ export default function App() {
                                     darkMode={darkMode}
                                     onDepartureHover={handleDepartureHover}
                                     onDepartureLeave={handleDepartureLeave}
-                                    onDepartureClick={(departure) => {
-                                        handleDepartureClick(departure)
+                                    onDepartureClick={(line, direction, plannedTime) => {
+                                        handleDepartureClick(line, direction, plannedTime)
                                         setSheetPosition('peek') // Minimize sheet when departure is clicked
                                     }}
                                     lockedDeparture={lockedTrain ? { line: lockedTrain.line, direction: lockedTrain.direction, plannedTime: lockedTrain.plannedTime } : null}
