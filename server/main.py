@@ -183,7 +183,7 @@ class DBOpenDataClient:
                         triples.append(f'<{dep_uri}> t:hasDelay "0"^^xsd:integer .')
                         if platform:
                             triples.append(f'<{dep_uri}> t:hasPlatform "{platform}" .')
-                        triples.append(f'<{dep_uri}> t:hasSource "db_api" .')
+                        triples.append(f'<{dep_uri}> t:hasSource "DB_API" .')
                     except Exception as e:
                         print(f"Error parsing departure: {e}")
         
