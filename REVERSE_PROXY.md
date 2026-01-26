@@ -33,7 +33,36 @@ docker --version
 docker compose version
 ```
 
-### 2. Clone and Deploy Application
+### 2. Setup GitLab SSH Access
+
+Since the repository is private, you need to add your server's SSH key to GitLab:
+
+```bash
+# Generate SSH key (press Enter for all prompts to use defaults)
+ssh-keygen -t ed25519 -C "your-server-name"
+
+# Display the public key
+cat ~/.ssh/id_ed25519.pub
+```
+
+Copy the entire output (starts with `ssh-ed25519`).
+
+**Add to GitLab:**
+1. Go to https://gitlab.lrz.de
+2. Click your profile picture → **Settings**
+3. Navigate to **SSH Keys** in the left sidebar
+4. Paste your public key into the "Key" field
+5. Give it a title (e.g., "Ubuntu Production Server")
+6. Click **Add key**
+
+**Test the connection:**
+```bash
+ssh -T git@gitlab.lrz.de
+```
+
+You should see: `Welcome to GitLab, @username!`
+
+### 3. Clone and Deploy Application
 
 ```bash
 # Clone repository
