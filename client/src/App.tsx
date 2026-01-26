@@ -11,8 +11,11 @@ import { useStatusWebSocket } from './hooks/useStatusWebSocket'
 import type { Station, Departure, MapRef, ActiveTrain } from './types'
 
 export default function App() {
+    // Mobile detection
     const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
-    const [showMobileSearch, setShowMobileSearch] = useState(false)
+    const [mobileSearchQuery, setMobileSearchQuery] = useState('')
+    const [mobileSearchResults, setMobileSearchResults] = useState<Station[]>([])
+    const [sheetPosition, setSheetPosition] = useState<'peek' | 'half' | 'full'>('full')
     const [selectedStation, setSelectedStation] = useState<Station | null>(null)
     const [departures, setDepartures] = useState<Departure[]>([])
     const [loading, setLoading] = useState(false)
@@ -37,14 +40,35 @@ export default function App() {
         localStorage.setItem('darkMode', String(darkMode))
     }, [darkMode])
 
-    // Detect mobile/desktop breakpoint
+    // Mobile detection
     useEffect(() => {
-        const mediaQuery = window.matchMedia('(max-width: 767px)')
-        const handleChange = (e: MediaQueryListEvent | MediaQueryList) => setIsMobile(e.matches)
-        handleChange(mediaQuery)
-        mediaQuery.addEventListener('change', handleChange)
-        return () => mediaQuery.removeEventListener('change', handleChange)
+        const handleResize = () => setIsMobile(window.innerWidth < 768)
+        window.addEventListener('resize', handleResize)
+        return () => window.removeEventListener('resize', handleResize)
     }, [])
+
+    // Mobile search autocomplete
+    useEffect(() => {
+        if (!mobileSearchQuery.trim() || !isMobile) {
+            setMobileSearchResults([])
+            return
+        }
+
+        const fetchResults = async () => {
+            try {
+                const response = await fetch(`/api/autocomplete?q=${encodeURIComponent(mobileSearchQuery)}`)
+                if (response.ok) {
+                    const results = await response.json()
+                    setMobileSearchResults(results.slice(0, 5))
+                }
+            } catch (e) {
+                console.error('Search error:', e)
+            }
+        }
+
+        const timeout = setTimeout(fetchResults, 200)
+        return () => clearTimeout(timeout)
+    }, [mobileSearchQuery, isMobile])
 
     useEffect(() => { localStorage.setItem('mapType', mapType) }, [mapType])
 
@@ -296,52 +320,7 @@ export default function App() {
             <DarkModeToggle darkMode={darkMode} onToggle={() => setDarkMode(!darkMode)} />
             <MapTypeToggle mapType={mapType} darkMode={darkMode} onToggle={() => setMapType(m => m === 'street' ? 'railway' : 'street')} />
 
-            {/* Mobile: Search FAB */}
-            {isMobile && (
-                <button
-                    className="mobile-fab mobile-search-fab"
-                    onClick={() => setShowMobileSearch(true)}
-                    aria-label="Search stations"
-                >
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <circle cx="11" cy="11" r="8" />
-                        <path d="m21 21-4.35-4.35" />
-                    </svg>
-                </button>
-            )}
-
-            {/* Mobile: Full-screen search overlay */}
-            {isMobile && showMobileSearch && (
-                <div className="mobile-search-overlay">
-                    <div className="mobile-search-header">
-                        <button
-                            className="mobile-search-back"
-                            onClick={() => setShowMobileSearch(false)}
-                            aria-label="Close search"
-                        >
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke={darkMode ? '#f3f4f6' : '#111827'} strokeWidth="2">
-                                <path d="M19 12H5M12 19l-7-7 7-7" />
-                            </svg>
-                        </button>
-                        <div style={{ flex: 1 }}>
-                            <Filters
-                                onStationSelect={(station) => {
-                                    handleStationSelect(station)
-                                    setShowMobileSearch(false)
-                                }}
-                                stationsReady={safeStatus.stationIndex?.ready || false}
-                                darkMode={darkMode}
-                                showAllStations={showAllStations}
-                                onToggleStations={setShowAllStations}
-                                showConstruction={showConstructionSites}
-                                onToggleConstruction={setShowConstructionSites}
-                            />
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Desktop: Filters panel (hidden on mobile) */}
+            {/* Desktop: Filters panel */}
             {!isMobile && (
                 <Filters
                     onStationSelect={handleStationSelect}
@@ -354,45 +333,202 @@ export default function App() {
                 />
             )}
 
-            <div className="panel" style={{ right: '16px', top: '50%', transform: 'translateY(-50%)', width: '384px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                    <h2 style={{ margin: 0 }}>{view === 'departures' ? 'Departures' : 'System Status'}</h2>
-                    <button
-                        onClick={() => setView(v => v === 'departures' ? 'status' : 'departures')}
-                        style={{
-                            padding: '6px 12px',
-                            fontSize: '12px',
-                            fontWeight: 500,
-                            color: darkMode ? '#e5e7eb' : '#374151',
-                            background: darkMode ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.05)',
-                            border: `1px solid ${darkMode ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.1)'}`,
-                            borderRadius: '6px',
-                            cursor: 'pointer',
+            {/* Mobile: Integrated Header */}
+            {isMobile && (
+                <div className="mobile-header">
+                    <div className="mobile-header-top">
+                        <h1 className="mobile-header-title">Transport Tracker</h1>
+                        <div className="mobile-header-controls">
+                            <DarkModeToggle darkMode={darkMode} onToggle={() => setDarkMode(!darkMode)} />
+                            <MapTypeToggle mapType={mapType} darkMode={darkMode} onToggle={() => setMapType(m => m === 'street' ? 'railway' : 'street')} />
+                        </div>
+                    </div>
+                    <div className="mobile-search-bar">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={darkMode ? '#9ca3af' : '#6b7280'} strokeWidth="2">
+                            <circle cx="11" cy="11" r="8" />
+                            <path d="m21 21-4.35-4.35" />
+                        </svg>
+                        <input
+                            type="text"
+                            className="mobile-search-input"
+                            placeholder="Search stations..."
+                            value={mobileSearchQuery}
+                            onChange={(e) => setMobileSearchQuery(e.target.value)}
+                        />
+                        {mobileSearchQuery && (
+                            <button
+                                onClick={() => setMobileSearchQuery('')}
+                                style={{ background: 'transparent', border: 'none', padding: 4, cursor: 'pointer', display: 'flex' }}
+                            >
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={darkMode ? '#9ca3af' : '#6b7280'} strokeWidth="2">
+                                    <circle cx="12" cy="12" r="10" />
+                                    <path d="m15 9-6 6m0-6 6 6" />
+                                </svg>
+                            </button>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {/* Mobile: Search Results */}
+            {isMobile && mobileSearchResults.length > 0 && (
+                <div className="mobile-search-results">
+                    {mobileSearchResults.map((station, idx) => (
+                        <div
+                            key={idx}
+                            className="mobile-search-result-item"
+                            onClick={() => {
+                                handleStationSelect(station)
+                                setMobileSearchQuery('')
+                                setMobileSearchResults([])
+                                setSheetPosition('full')
+                            }}
+                            style={{ color: darkMode ? '#f3f4f6' : '#111827' }}
+                        >
+                            {station.name}
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {/* Mobile: Bottom Sheet for Departures */}
+            {isMobile && selectedStation && (
+                <>
+                    <div
+                        className={`sheet-backdrop ${selectedStation ? 'visible' : ''}`}
+                        onClick={() => setSelectedStation(null)}
+                    />
+                    <div
+                        className={`mobile-bottom-sheet ${sheetPosition}`}
+                        onTouchStart={(e) => {
+                            const touch = e.touches[0]
+                            const startY = touch.clientY
+                            const startTime = Date.now()
+                            let currentY = startY
+
+                            const handleTouchMove = (e: TouchEvent) => {
+                                currentY = e.touches[0].clientY
+                                const deltaY = currentY - startY
+
+                                // Only allow dragging down from full, or up from peek
+                                if ((sheetPosition === 'full' && deltaY > 0) ||
+                                    (sheetPosition === 'peek' && deltaY < 0) ||
+                                    sheetPosition === 'half') {
+                                    e.preventDefault()
+                                }
+                            }
+
+                            const handleTouchEnd = () => {
+                                const deltaY = currentY - startY
+                                const deltaTime = Date.now() - startTime
+                                const velocity = deltaY / deltaTime
+
+                                // Velocity-based snapping
+                                if (Math.abs(velocity) > 0.5) {
+                                    if (velocity > 0) {
+                                        // Swiped down
+                                        setSheetPosition(sheetPosition === 'full' ? 'peek' : 'peek')
+                                    } else {
+                                        // Swiped up
+                                        setSheetPosition(sheetPosition === 'peek' ? 'full' : 'full')
+                                    }
+                                } else {
+                                    // Distance-based snapping
+                                    if (Math.abs(deltaY) > 50) {
+                                        if (deltaY > 0 && sheetPosition === 'full') {
+                                            setSheetPosition('peek')
+                                        } else if (deltaY < 0 && sheetPosition === 'peek') {
+                                            setSheetPosition('full')
+                                        }
+                                    }
+                                }
+
+                                document.removeEventListener('touchmove', handleTouchMove)
+                                document.removeEventListener('touchend', handleTouchEnd)
+                            }
+
+                            document.addEventListener('touchmove', handleTouchMove, { passive: false })
+                            document.addEventListener('touchend', handleTouchEnd)
                         }}
                     >
-                        {view === 'departures' ? 'Status' : 'Departures'}
-                    </button>
-                </div>
-                <div style={{ maxHeight: 'calc(85vh - 100px)', overflowY: 'auto' }}>
-                    {view === 'departures' && safeStatus.allServicesReady && selectedStation ? (
-                        <Departures
-                            departures={departures}
-                            selectedStation={selectedStation}
-                            loading={loading}
-                            hasMore={hasMore}
-                            loadingMore={loadingMore}
-                            onLoadMore={() => hasMore && !loadingMore && loadDepartures(selectedStation, offset, true)}
-                            darkMode={darkMode}
-                            onDepartureHover={handleDepartureHover}
-                            onDepartureLeave={handleDepartureLeave}
-                            onDepartureClick={handleDepartureClick}
-                            lockedDeparture={lockedTrain ? { line: lockedTrain.line, direction: lockedTrain.direction, plannedTime: lockedTrain.plannedTime } : null}
+                        <div
+                            className="sheet-handle"
+                            onClick={() => {
+                                if (sheetPosition === 'peek') setSheetPosition('full')
+                                else if (sheetPosition === 'full') setSheetPosition('peek')
+                            }}
                         />
-                    ) : (
-                        <ServiceStatus darkMode={darkMode} status={safeStatus} />
-                    )}
+                        <div className="sheet-header">
+                            <h3 className="sheet-title">{selectedStation.name}</h3>
+                        </div>
+                        <div className="sheet-content">
+                            {view === 'departures' && safeStatus.allServicesReady ? (
+                                <Departures
+                                    departures={departures}
+                                    selectedStation={selectedStation}
+                                    loading={loading}
+                                    hasMore={hasMore}
+                                    loadingMore={loadingMore}
+                                    onLoadMore={() => hasMore && !loadingMore && loadDepartures(selectedStation, offset, true)}
+                                    darkMode={darkMode}
+                                    onDepartureHover={handleDepartureHover}
+                                    onDepartureLeave={handleDepartureLeave}
+                                    onDepartureClick={(line, direction, plannedTime) => {
+                                        handleDepartureClick(line, direction, plannedTime)
+                                        setSheetPosition('peek') // Minimize sheet when departure is clicked
+                                    }}
+                                    lockedDeparture={lockedTrain ? { line: lockedTrain.line, direction: lockedTrain.direction, plannedTime: lockedTrain.plannedTime } : null}
+                                />
+                            ) : (
+                                <ServiceStatus darkMode={darkMode} status={safeStatus} />
+                            )}
+                        </div>
+                    </div>
+                </>
+            )}
+
+            {/* Desktop: Departures/Status panel */}
+            {!isMobile && (
+                <div className="panel" style={{ right: '16px', top: '50%', transform: 'translateY(-50%)', width: '384px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                        <h2 style={{ margin: 0 }}>{view === 'departures' ? 'Departures' : 'System Status'}</h2>
+                        <button
+                            onClick={() => setView(v => v === 'departures' ? 'status' : 'departures')}
+                            style={{
+                                padding: '6px 12px',
+                                fontSize: '12px',
+                                fontWeight: 500,
+                                color: darkMode ? '#e5e7eb' : '#374151',
+                                background: darkMode ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.05)',
+                                border: `1px solid ${darkMode ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.1)'}`,
+                                borderRadius: '6px',
+                                cursor: 'pointer',
+                            }}
+                        >
+                            {view === 'departures' ? 'Status' : 'Departures'}
+                        </button>
+                    </div>
+                    <div style={{ maxHeight: 'calc(85vh - 100px)', overflowY: 'auto' }}>
+                        {view === 'departures' && safeStatus.allServicesReady && selectedStation ? (
+                            <Departures
+                                departures={departures}
+                                selectedStation={selectedStation}
+                                loading={loading}
+                                hasMore={hasMore}
+                                loadingMore={loadingMore}
+                                onLoadMore={() => hasMore && !loadingMore && loadDepartures(selectedStation, offset, true)}
+                                darkMode={darkMode}
+                                onDepartureHover={handleDepartureHover}
+                                onDepartureLeave={handleDepartureLeave}
+                                onDepartureClick={handleDepartureClick}
+                                lockedDeparture={lockedTrain ? { line: lockedTrain.line, direction: lockedTrain.direction, plannedTime: lockedTrain.plannedTime } : null}
+                            />
+                        ) : (
+                            <ServiceStatus darkMode={darkMode} status={safeStatus} />
+                        )}
+                    </div>
                 </div>
-            </div>
+            )}
         </>
     )
 }
