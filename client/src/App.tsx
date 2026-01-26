@@ -15,6 +15,7 @@ export default function App() {
     const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
     const [mobileSearchQuery, setMobileSearchQuery] = useState('')
     const [mobileSearchResults, setMobileSearchResults] = useState<Station[]>([])
+    const [sheetPosition, setSheetPosition] = useState<'peek' | 'half' | 'full'>('full')
     const [selectedStation, setSelectedStation] = useState<Station | null>(null)
     const [departures, setDepartures] = useState<Departure[]>([])
     const [loading, setLoading] = useState(false)
@@ -332,11 +333,18 @@ export default function App() {
                 />
             )}
 
-            {/* Mobile: Glassmorphic Search Bar */}
+            {/* Mobile: Integrated Header */}
             {isMobile && (
-                <>
+                <div className="mobile-header">
+                    <div className="mobile-header-top">
+                        <h1 className="mobile-header-title">Transport Tracker</h1>
+                        <div className="mobile-header-controls">
+                            <DarkModeToggle darkMode={darkMode} onToggle={() => setDarkMode(!darkMode)} />
+                            <MapTypeToggle mapType={mapType} darkMode={darkMode} onToggle={() => setMapType(m => m === 'street' ? 'railway' : 'street')} />
+                        </div>
+                    </div>
                     <div className="mobile-search-bar">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={darkMode ? '#9ca3af' : '#6b7280'} strokeWidth="2">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={darkMode ? '#9ca3af' : '#6b7280'} strokeWidth="2">
                             <circle cx="11" cy="11" r="8" />
                             <path d="m21 21-4.35-4.35" />
                         </svg>
@@ -350,36 +358,37 @@ export default function App() {
                         {mobileSearchQuery && (
                             <button
                                 onClick={() => setMobileSearchQuery('')}
-                                style={{ background: 'transparent', border: 'none', padding: 4, cursor: 'pointer' }}
+                                style={{ background: 'transparent', border: 'none', padding: 4, cursor: 'pointer', display: 'flex' }}
                             >
-                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={darkMode ? '#9ca3af' : '#6b7280'} strokeWidth="2">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={darkMode ? '#9ca3af' : '#6b7280'} strokeWidth="2">
                                     <circle cx="12" cy="12" r="10" />
                                     <path d="m15 9-6 6m0-6 6 6" />
                                 </svg>
                             </button>
                         )}
                     </div>
+                </div>
+            )}
 
-                    {/* Mobile: Search Results */}
-                    {mobileSearchResults.length > 0 && (
-                        <div className="mobile-search-results">
-                            {mobileSearchResults.map((station, idx) => (
-                                <div
-                                    key={idx}
-                                    className="mobile-search-result-item"
-                                    onClick={() => {
-                                        handleStationSelect(station)
-                                        setMobileSearchQuery('')
-                                        setMobileSearchResults([])
-                                    }}
-                                    style={{ color: darkMode ? '#f3f4f6' : '#111827' }}
-                                >
-                                    {station.name}
-                                </div>
-                            ))}
+            {/* Mobile: Search Results */}
+            {isMobile && mobileSearchResults.length > 0 && (
+                <div className="mobile-search-results">
+                    {mobileSearchResults.map((station, idx) => (
+                        <div
+                            key={idx}
+                            className="mobile-search-result-item"
+                            onClick={() => {
+                                handleStationSelect(station)
+                                setMobileSearchQuery('')
+                                setMobileSearchResults([])
+                                setSheetPosition('full')
+                            }}
+                            style={{ color: darkMode ? '#f3f4f6' : '#111827' }}
+                        >
+                            {station.name}
                         </div>
-                    )}
-                </>
+                    ))}
+                </div>
             )}
 
             {/* Mobile: Bottom Sheet for Departures */}
@@ -389,8 +398,14 @@ export default function App() {
                         className={`sheet-backdrop ${selectedStation ? 'visible' : ''}`}
                         onClick={() => setSelectedStation(null)}
                     />
-                    <div className="mobile-bottom-sheet full">
-                        <div className="sheet-handle" />
+                    <div className={`mobile-bottom-sheet ${sheetPosition}`}>
+                        <div
+                            className="sheet-handle"
+                            onClick={() => {
+                                if (sheetPosition === 'peek') setSheetPosition('full')
+                                else if (sheetPosition === 'full') setSheetPosition('peek')
+                            }}
+                        />
                         <div className="sheet-header">
                             <h3 className="sheet-title">{selectedStation.name}</h3>
                         </div>
@@ -406,7 +421,10 @@ export default function App() {
                                     darkMode={darkMode}
                                     onDepartureHover={handleDepartureHover}
                                     onDepartureLeave={handleDepartureLeave}
-                                    onDepartureClick={handleDepartureClick}
+                                    onDepartureClick={(departure) => {
+                                        handleDepartureClick(departure)
+                                        setSheetPosition('peek') // Minimize sheet when departure is clicked
+                                    }}
                                     lockedDeparture={lockedTrain ? { line: lockedTrain.line, direction: lockedTrain.direction, plannedTime: lockedTrain.plannedTime } : null}
                                 />
                             ) : (
