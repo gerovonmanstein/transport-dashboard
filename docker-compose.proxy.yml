@@ -1,0 +1,16 @@
+# Override for deployment behind a reverse proxy
+# The reverse proxy should handle SSL termination
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d
+
+services:
+  # Expose client directly on port 80
+  client:
+    ports:
+      - "80:80"
+
+  # Disable Caddy since SSL is handled by external reverse proxy
+  caddy:
+    deploy:
+      replicas: 0
