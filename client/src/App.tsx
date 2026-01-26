@@ -398,7 +398,59 @@ export default function App() {
                         className={`sheet-backdrop ${selectedStation ? 'visible' : ''}`}
                         onClick={() => setSelectedStation(null)}
                     />
-                    <div className={`mobile-bottom-sheet ${sheetPosition}`}>
+                    <div
+                        className={`mobile-bottom-sheet ${sheetPosition}`}
+                        onTouchStart={(e) => {
+                            const touch = e.touches[0]
+                            const startY = touch.clientY
+                            const startTime = Date.now()
+                            let currentY = startY
+
+                            const handleTouchMove = (e: TouchEvent) => {
+                                currentY = e.touches[0].clientY
+                                const deltaY = currentY - startY
+
+                                // Only allow dragging down from full, or up from peek
+                                if ((sheetPosition === 'full' && deltaY > 0) ||
+                                    (sheetPosition === 'peek' && deltaY < 0) ||
+                                    sheetPosition === 'half') {
+                                    e.preventDefault()
+                                }
+                            }
+
+                            const handleTouchEnd = () => {
+                                const deltaY = currentY - startY
+                                const deltaTime = Date.now() - startTime
+                                const velocity = deltaY / deltaTime
+
+                                // Velocity-based snapping
+                                if (Math.abs(velocity) > 0.5) {
+                                    if (velocity > 0) {
+                                        // Swiped down
+                                        setSheetPosition(sheetPosition === 'full' ? 'peek' : 'peek')
+                                    } else {
+                                        // Swiped up
+                                        setSheetPosition(sheetPosition === 'peek' ? 'full' : 'full')
+                                    }
+                                } else {
+                                    // Distance-based snapping
+                                    if (Math.abs(deltaY) > 50) {
+                                        if (deltaY > 0 && sheetPosition === 'full') {
+                                            setSheetPosition('peek')
+                                        } else if (deltaY < 0 && sheetPosition === 'peek') {
+                                            setSheetPosition('full')
+                                        }
+                                    }
+                                }
+
+                                document.removeEventListener('touchmove', handleTouchMove)
+                                document.removeEventListener('touchend', handleTouchEnd)
+                            }
+
+                            document.addEventListener('touchmove', handleTouchMove, { passive: false })
+                            document.addEventListener('touchend', handleTouchEnd)
+                        }}
+                    >
                         <div
                             className="sheet-handle"
                             onClick={() => {
