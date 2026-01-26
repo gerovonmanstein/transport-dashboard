@@ -65,8 +65,8 @@ You should see: `Welcome to GitLab, @username!`
 ### 3. Clone and Deploy Application
 
 ```bash
-# Clone repository
-git clone https://gitlab.lrz.de/gerovm/inhn0021.git transport-tracker
+# Clone repository using SSH
+git clone git@gitlab.lrz.de:gerovm/inhn0021.git transport-tracker
 cd transport-tracker
 
 # Create environment file
