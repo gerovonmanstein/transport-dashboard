@@ -316,9 +316,9 @@ export default function App() {
                 showAllStations={showAllStations}
                 showConstructionSites={showConstructionSites}
             />
-            <TopBar stationName={selectedStation?.name || (safeStatus.allServicesReady ? 'Select a Station' : 'Waiting for services...')} darkMode={darkMode} />
-            <DarkModeToggle darkMode={darkMode} onToggle={() => setDarkMode(!darkMode)} />
-            <MapTypeToggle mapType={mapType} darkMode={darkMode} onToggle={() => setMapType(m => m === 'street' ? 'railway' : 'street')} />
+            {!isMobile && <TopBar stationName={selectedStation?.name || (safeStatus.allServicesReady ? 'Select a Station' : 'Waiting for services...')} darkMode={darkMode} />}
+            {!isMobile && <DarkModeToggle darkMode={darkMode} onToggle={() => setDarkMode(!darkMode)} />}
+            {!isMobile && <MapTypeToggle mapType={mapType} darkMode={darkMode} onToggle={() => setMapType(m => m === 'street' ? 'railway' : 'street')} />}
 
             {/* Desktop: Filters panel */}
             {!isMobile && (
@@ -333,7 +333,7 @@ export default function App() {
                 />
             )}
 
-            {/* Mobile: Simplified Header */}
+            {/* Mobile: Compact Header */}
             {isMobile && (
                 <div className="mobile-header">
                     <div className="mobile-search-bar">
@@ -360,10 +360,8 @@ export default function App() {
                             </button>
                         )}
                     </div>
-                    <div className="mobile-header-controls">
-                        <DarkModeToggle darkMode={darkMode} onToggle={() => setDarkMode(!darkMode)} />
-                        <MapTypeToggle mapType={mapType} darkMode={darkMode} onToggle={() => setMapType(m => m === 'street' ? 'railway' : 'street')} />
-                    </div>
+                    <DarkModeToggle darkMode={darkMode} onToggle={() => setDarkMode(!darkMode)} />
+                    <MapTypeToggle mapType={mapType} darkMode={darkMode} onToggle={() => setMapType(m => m === 'street' ? 'railway' : 'street')} />
                 </div>
             )}
 

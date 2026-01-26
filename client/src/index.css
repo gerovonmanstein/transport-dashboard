@@ -567,7 +567,7 @@ body {
     min-height: 44px;
   }
 
-  /* Mobile Header */
+  /* Mobile Header - Compact Right Side Layout */
   .mobile-header {
     position: fixed;
     top: 0;
@@ -581,7 +581,7 @@ body {
     align-items: center;
     justify-content: space-between;
     padding: 0 12px;
-    gap: 12px;
+    gap: 8px;
     z-index: 1000;
   }
 
@@ -591,7 +591,6 @@ body {
   }
 
   .mobile-search-bar {
-    flex: 1;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -599,6 +598,8 @@ body {
     border-radius: 10px;
     padding: 8px 12px;
     border: 1px solid rgba(0, 0, 0, 0.1);
+    flex: 1;
+    min-width: 0;
   }
 
   .dark-mode .mobile-search-bar {
@@ -613,6 +614,7 @@ body {
     outline: none;
     font-size: 15px;
     color: #1f2937;
+    min-width: 0;
   }
 
   .dark-mode .mobile-search-input {
@@ -627,10 +629,154 @@ body {
     color: #9ca3af;
   }
 
-  .mobile-header-controls {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  /* Mobile Bottom Sheet */
+  .sheet-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.3);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s ease;
+    z-index: 999;
+  }
+
+  .sheet-backdrop.visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .mobile-bottom-sheet {
+    position: fixed;
+    left: 0;
+    right: 0;
+    background: rgba(255, 255, 255, 0.98);
+    backdrop-filter: blur(20px);
+    border-top-left-radius: 20px;
+    border-top-right-radius: 20px;
+    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.15);
+    z-index: 1001;
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    will-change: transform;
+  }
+
+  .dark-mode .mobile-bottom-sheet {
+    background: rgba(17, 24, 39, 0.98);
+    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.4);
+  }
+
+  /* Bottom sheet positions - respecting 56px header */
+  .mobile-bottom-sheet.peek {
+    top: calc(100vh - 120px);
+    transform: translateY(0);
+  }
+
+  .mobile-bottom-sheet.full {
+    top: 56px;
+    transform: translateY(0);
+  }
+
+  /* Sheet handle (drag indicator) */
+  .sheet-handle {
+    width: 40px;
+    height: 4px;
+    background: rgba(0, 0, 0, 0.2);
+    border-radius: 2px;
+    margin: 12px auto 8px;
+    cursor: grab;
+  }
+
+  .dark-mode .sheet-handle {
+    background: rgba(255, 255, 255, 0.3);
+  }
+
+  .sheet-handle:active {
+    cursor: grabbing;
+  }
+
+  /* Sheet header */
+  .sheet-header {
+    padding: 0 16px 12px;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+  }
+
+  .dark-mode .sheet-header {
+    border-bottom-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .sheet-title {
+    font-size: 18px;
+    font-weight: 600;
+    color: #111827;
+    margin: 0;
+  }
+
+  .dark-mode .sheet-title {
+    color: #f3f4f6;
+  }
+
+  /* Sheet content */
+  .sheet-content {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    max-height: calc(100vh - 56px - 80px);
+  }
+
+  .mobile-bottom-sheet.peek .sheet-content {
+    max-height: 40px;
+    overflow: hidden;
+  }
+
+  /* Mobile Search Results */
+  .mobile-search-results {
+    position: fixed;
+    top: 56px;
+    left: 0;
+    right: 0;
+    background: rgba(255, 255, 255, 0.98);
+    backdrop-filter: blur(20px);
+    max-height: 50vh;
+    overflow-y: auto;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+    z-index: 998;
+    animation: slideDown 0.2s ease;
+  }
+
+  .dark-mode .mobile-search-results {
+    background: rgba(17, 24, 39, 0.98);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+  }
+
+  @keyframes slideDown {
+    from {
+      opacity: 0;
+      transform: translateY(-10px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .mobile-search-result-item {
+    padding: 16px;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .dark-mode .mobile-search-result-item {
+    border-bottom-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .mobile-search-result-item:hover,
+  .mobile-search-result-item:active {
+    background: rgba(0, 0, 0, 0.05);
+  }
+
+  .dark-mode .mobile-search-result-item:hover,
+  .dark-mode .mobile-search-result-item:active {
+    background: rgba(255, 255, 255, 0.05);
   }
 }
 
