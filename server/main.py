@@ -1046,9 +1046,10 @@ async def db_stats():
     """Get DB API statistics."""
     result = await sparql_query('''
         PREFIX t: <http://transport.example.org/ontology#>
-        SELECT (COUNT(?dep) AS ?count) WHERE {
-            ?dep a t:TransportDeparture ; t:hasSource "DB_API" .
-        }
+        SELECT (COUNT(?dep) AS ?count) WHERE {{
+            ?dep a t:TransportDeparture ; t:hasSource ?source .
+            FILTER(LCASE(STR(?source)) = "db_api")
+        }}
     ''')
     if result:
         return {"departures": int(result[0].get("count", {}).get("value", 0))}
