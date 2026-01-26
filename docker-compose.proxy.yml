@@ -9,6 +9,12 @@ services:
   client:
     ports:
       - "80:80"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+        reservations:
+          memory: 64M
 
   # Disable Caddy since SSL is handled by external reverse proxy
   caddy:
