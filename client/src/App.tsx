@@ -342,19 +342,21 @@ export default function App() {
             )}
 
             {/* Desktop: Filters panel (hidden on mobile) */}
-            {!isMobile && (
-                <Filters
-                    onStationSelect={handleStationSelect}
-                    stationsReady={safeStatus.stationIndex?.ready || false}
-                    darkMode={darkMode}
-                    showAllStations={showAllStations}
-                    onToggleStations={setShowAllStations}
-                    showConstruction={showConstructionSites}
-                    onToggleConstruction={setShowConstructionSites}
-                />
-            )}
+            <div className="filters-panel">
+                {!isMobile && (
+                    <Filters
+                        onStationSelect={handleStationSelect}
+                        stationsReady={safeStatus.stationIndex?.ready || false}
+                        darkMode={darkMode}
+                        showAllStations={showAllStations}
+                        onToggleStations={setShowAllStations}
+                        showConstruction={showConstructionSites}
+                        onToggleConstruction={setShowConstructionSites}
+                    />
+                )}
+            </div>
 
-            <div className="panel" style={{ right: '16px', top: '50%', transform: 'translateY(-50%)', width: '384px' }}>
+            <div className="panel departures-panel" style={{ right: '16px', top: '50%', transform: 'translateY(-50%)', width: '384px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                     <h2 style={{ margin: 0 }}>{view === 'departures' ? 'Departures' : 'System Status'}</h2>
                     <button

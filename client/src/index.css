@@ -215,13 +215,20 @@ body {
 }
 
 .train-marker svg {
-  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3));
   animation: trainPulse 2s ease-in-out infinite;
 }
 
 @keyframes trainPulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.1); }
+
+  0%,
+  100% {
+    transform: scale(1);
+  }
+
+  50% {
+    transform: scale(1.1);
+  }
 }
 
 .route-line {
@@ -269,6 +276,7 @@ body {
   from {
     transform: rotate(0deg);
   }
+
   to {
     transform: rotate(360deg);
   }
@@ -276,36 +284,17 @@ body {
 
 /* ===================================
    MOBILE RESPONSIVE STYLES
-   Desktop (≥768px): No changes
-   Mobile (<768px): Optimized layout
    =================================== */
 
 @media (max-width: 767px) {
-  /* Hide desktop-only elements on mobile */
-  .desktop-only {
+
+  /* Mobile: Hide desktop filters panel */
+  .filters-panel {
     display: none !important;
   }
 
-  /* Mobile: Fullscreen map */
-  .fullscreen-map {
-    height: 100vh;
-    height: 100dvh; /* Dynamic viewport height for mobile browsers */
-  }
-
-  /* Mobile: Top bar compact */
-  #top-bar {
-    height: 56px !important;
-    padding: 12px 16px !important;
-    font-size: 16px !important;
-  }
-
-  /* Mobile: Hide filters panel, show via modal */
-  .panel:has(.input-group) {
-    display: none;
-  }
-
-  /* Mobile: Bottom sheet for departures/status */
-  .panel:not(:has(.input-group)) {
+  /* Mobile: Bottom panel (departures/status) */
+  .departures-panel {
     position: fixed !important;
     left: 0 !important;
     right: 0 !important;
@@ -315,17 +304,16 @@ body {
     width: 100% !important;
     max-width: 100% !important;
     border-radius: 16px 16px 0 0 !important;
-    max-height: 70vh !important;
-    box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.2) !important;
+    max-height: 60vh !important;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom)) !important;
   }
 
-  /* Mobile: Panel header with drag handle */
-  .panel h2 {
-    position: relative;
-    padding-top: 12px;
+  /* Mobile: Drag handle on bottom panel */
+  .departures-panel h2 {
+    padding-top: 20px;
   }
 
-  .panel h2::before {
+  .departures-panel h2::before {
     content: '';
     position: absolute;
     top: 8px;
@@ -337,11 +325,11 @@ body {
     border-radius: 2px;
   }
 
-  .dark-mode .panel h2::before {
+  .dark-mode .departures-panel h2::before {
     background: rgba(255, 255, 255, 0.3);
   }
 
-  /* Mobile: Floating action buttons */
+  /* Mobile: Floating search button */
   .mobile-fab {
     position: fixed;
     width: 56px;
@@ -350,18 +338,17 @@ body {
     background: linear-gradient(135deg, #0065BD 0%, #003865 100%);
     color: white;
     border: none;
-    box-shadow: 0 4px 12px rgba(0, 101, 189, 0.4);
+    box-shadow: 0 4px 16px rgba(0, 101, 189, 0.4);
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
     z-index: 1000;
-    transition: transform 0.2s, box-shadow 0.2s;
+    transition: transform 0.2s;
   }
 
   .mobile-fab:active {
     transform: scale(0.95);
-    box-shadow: 0 2px 8px rgba(0, 101, 189, 0.3);
   }
 
   .mobile-search-fab {
@@ -369,36 +356,12 @@ body {
     left: 16px;
   }
 
-  /* Mobile: Dark mode toggle position */
-  .dark-mode-toggle {
-    top: 72px !important;
-    right: 16px !important;
-  }
-
-  /* Mobile: Map type toggle position */
-  .map-type-toggle {
-    top: 140px !important;
-    right: 16px !important;
-  }
-
-  /* Mobile: Touch-friendly controls */
-  .btn {
-    min-height: 44px;
-    font-size: 16px;
-  }
-
-  /* Mobile: Departure items larger tap targets */
-  .departure-item {
-    padding: 16px !important;
-    min-height: 72px;
-  }
-
-  /* Mobile: Modal overlay for search */
+  /* Mobile: Search overlay */
   .mobile-search-overlay {
     position: fixed;
     inset: 0;
     background: white;
-    z-index: 2000;
+    z-index: 3000;
     padding: 16px;
     overflow-y: auto;
   }
@@ -411,12 +374,13 @@ body {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-bottom: 16px;
+    margin-bottom: 20px;
   }
 
   .mobile-search-back {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
     border-radius: 50%;
     border: none;
     background: rgba(0, 0, 0, 0.05);
@@ -424,140 +388,43 @@ body {
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    flex-shrink: 0;
   }
 
   .dark-mode .mobile-search-back {
     background: rgba(255, 255, 255, 0.1);
   }
 
-  /* Mobile: Autocomplete fullscreen */
-  .mobile-search-overlay .autocomplete-container {
-    flex: 1;
+  /* Mobile: Touch-friendly */
+  .btn {
+    min-height: 48px;
+    padding: 12px 24px;
   }
 
-  .mobile-search-overlay .autocomplete-dropdown {
-    position: static;
-    border: none;
-    border-radius: 0;
-    max-height: none;
-    box-shadow: none;
-  }
-
-  /* Mobile: Larger text for readability */
   .autocomplete-item {
-    padding: 16px 12px;
+    padding: 16px;
     font-size: 16px;
   }
 
-  /* Mobile: Service status cards */
-  .status-card {
-    margin-bottom: 12px !important;
+  /* Mobile: Adjust controls positioning */
+  .dark-mode-toggle {
+    top: 72px !important;
+    right: 16px !important;
   }
 
-  /* Mobile: Prevent body scroll when panel is open */
-  body.mobile-panel-open {
-    overflow: hidden;
+  .map-type-toggle {
+    top: 140px !important;
+    right: 16px !important;
   }
 
-  /* Mobile: Leaflet zoom controls position */
+  /* Mobile: Leaflet zoom controls */
   .leaflet-control-zoom {
-    margin-top: 72px !important;
-    margin-right: 16px !important;
+    margin-top: 68px !important;
   }
 
   .leaflet-control-zoom a {
-    width: 40px !important;
-    height: 40px !important;
-    line-height: 40px !important;
+    width: 44px !important;
+    height: 44px !important;
+    line-height: 44px !important;
     font-size: 20px !important;
-  }
-
-  /* Mobile: Bottom safe area (for notched devices) */
-  .panel:not(:has(.input-group)) {
-    padding-bottom: calc(20px + env(safe-area-inset-bottom)) !important;
-  }
-
-  /* Mobile: Improved scrolling */
-  .panel {
-    -webkit-overflow-scrolling: touch;
-  }
-
-  /* Mobile: Tab bar navigation */
-  .mobile-tab-bar {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    height: calc(56px + env(safe-area-inset-bottom));
-    background: rgba(255, 255, 255, 0.95);
-    backdrop-filter: blur(10px);
-    border-top: 1px solid rgba(0, 0, 0, 0.1);
-    display: flex;
-    justify-content: space-around;
-    align-items: center;
-    padding-bottom: env(safe-area-inset-bottom);
-    z-index: 999;
-  }
-
-  .dark-mode .mobile-tab-bar {
-    background: rgba(17, 24, 39, 0.95);
-    border-top-color: rgba(75, 85, 99, 0.5);
-  }
-
-  .mobile-tab {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    padding: 8px;
-    border: none;
-    background: transparent;
-    color: #6b7280;
-    font-size: 11px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: color 0.2s;
-  }
-
-  .mobile-tab.active {
-    color: #0065BD;
-  }
-
-  .dark-mode .mobile-tab {
-    color: #9ca3af;
-  }
-
-  .dark-mode .mobile-tab.active {
-    color: #60a5fa;
-  }
-
-  .mobile-tab-icon {
-    font-size: 24px;
-  }
-
-  /* Mobile: Hide view toggle button (replaced by tab bar) */
-  .panel button[style*="padding: 6px 12px"] {
-    display: none;
-  }
-}
-
-/* Tablet: Medium screens (768px - 1023px) */
-@media (min-width: 768px) and (max-width: 1023px) {
-  /* Slightly narrower panels on tablets */
-  .panel {
-    width: 320px !important;
-  }
-
-  /* Filters panel */
-  .panel:has(.input-group) {
-    left: 12px !important;
-  }
-
-  /* Departures/Status panel */
-  .panel:not(:has(.input-group)) {
-    right: 12px !important;
   }
 }
