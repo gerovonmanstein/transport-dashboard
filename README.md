@@ -160,3 +160,132 @@ BPC/
 **WebSocket not connecting**: Clear browser cache (Ctrl+Shift+R) and reload.
 
 **Departures not showing**: Ensure the station has ICE/IC/EC service. Regional trains are not included.
+
+---
+
+## Production Deployment
+
+### System Requirements
+
+- **CPU**: 2 vCPUs recommended (minimum 1 vCPU)
+- **RAM**: 4-8GB recommended
+- **Swap**: 4GB recommended
+- **Disk**: 10GB minimum
+- **OS**: Ubuntu 22.04+ or similar Linux distribution
+
+### Deployment on Ubuntu Server
+
+#### 1. Install Docker
+
+```bash
+# Update system
+sudo apt update && sudo apt upgrade -y
+
+# Install Docker and Docker Compose
+sudo apt install docker.io docker-compose-v2 -y
+
+# Start and enable Docker service
+sudo systemctl start docker
+sudo systemctl enable docker
+
+# Add your user to docker group (logout/login required)
+sudo usermod -aG docker $USER
+```
+
+#### 2. Setup GitLab SSH Access
+
+The repository is private, so you need to add your server's SSH key to GitLab:
+
+```bash
+# Generate SSH key (press Enter for all prompts)
+ssh-keygen -t ed25519 -C "production-server"
+
+# Display the public key
+cat ~/.ssh/id_ed25519.pub
+```
+
+**Add to GitLab:**
+1. Copy the entire public key output (starts with `ssh-ed25519`)
+2. Go to https://gitlab.lrz.de → Settings → SSH Keys
+3. Paste the key and give it a title (e.g., "Production Server")
+4. Click "Add key"
+
+**Test the connection:**
+```bash
+ssh -T git@gitlab.lrz.de
+# Should show: "Welcome to GitLab, @username!"
+```
+
+#### 3. Clone and Deploy
+
+```bash
+# Clone repository using SSH
+git clone git@gitlab.lrz.de:gerovm/inhn0021.git transport-tracker
+cd transport-tracker
+
+# Create environment file with DB credentials
+nano .env
+```
+
+Add your Deutsche Bahn API credentials:
+```env
+DB_CLIENT_ID=your_client_id
+DB_CLIENT_SECRET=your_client_secret
+```
+
+**Deploy:**
+
+For **standalone mode** (Caddy handles SSL automatically):
+```bash
+docker compose up -d --build
+```
+
+For **reverse proxy mode** (your reverse proxy handles SSL):
+```bash
+docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d --build
+# OR use the update script:
+./update.sh --proxy
+```
+
+#### 4. Updating the Application
+
+```bash
+cd transport-tracker
+
+# For standalone mode
+./update.sh
+
+# For reverse proxy mode
+./update.sh --proxy
+```
+
+The update script will:
+- Pull latest code from GitLab
+- Rebuild containers with changes
+- Clean up old Docker images to save disk space
+
+### Deployment Modes
+
+| Mode | Command | SSL Handling | Ports Exposed |
+|------|---------|--------------|---------------|
+| **Standalone** | `docker compose up -d` | Caddy (automatic Let's Encrypt) | 80, 443 |
+| **Reverse Proxy** | `docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d` | External reverse proxy | 80 (internal) |
+
+### Monitoring
+
+View container status:
+```bash
+docker compose ps
+```
+
+View logs:
+```bash
+docker compose logs -f server
+docker compose logs -f client
+docker compose logs -f oxigraph
+```
+
+Check resource usage:
+```bash
+docker stats
+```
