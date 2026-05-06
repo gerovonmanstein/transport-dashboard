@@ -4,33 +4,11 @@
 
 ---
 
-## Project Roadmap
+## Project Details
 
-A high-performance platform for visualizing train departures with live data integration, animated train tracking, and intelligent delay predictions.
+This project transforms publicly available transport data into a knowledge graph and visualizes it through an interactive application, using RDF. For simplicity, the project focuses on German long-distance trains using both GTFS static data and Deutsche Bahn’s official API. The implementation highlights the potential of semantic technologies for transport information systems, achieving query times under 100ms and processing approximately 30,000 RDF triples across 439 stations.
 
-### Development Status
-
-| Component | Status | Completion |
-|-----------|--------|------------|
-| Interactive Map | Complete | ![100%](https://progress-bar.xyz/100/?width=100&color=2563eb) |
-| Station Search | Complete | ![100%](https://progress-bar.xyz/100/?width=100&color=2563eb) |
-| Departure Boards | Complete | ![100%](https://progress-bar.xyz/100/?width=100&color=2563eb) |
-| Dark Mode | Complete | ![100%](https://progress-bar.xyz/100/?width=100&color=2563eb) |
-| WebSocket Updates | Complete | ![100%](https://progress-bar.xyz/100/?width=100&color=2563eb) |
-| RDF Knowledge Graph | Complete | ![100%](https://progress-bar.xyz/100/?width=100&color=2563eb) |
-| **Mobile Apps (iOS/Android)** | **Complete** | ![100%](https://progress-bar.xyz/100/?width=100&color=2563eb) |
-| Route Visualization | In Progress | ![60%](https://progress-bar.xyz/60/?width=100&color=f59e0b) |
-| Live Train Positions | Planned | ![10%](https://progress-bar.xyz/10/?width=100&color=6b7280) |
-| Delay Predictions | Planned | ![0%](https://progress-bar.xyz/0/?width=100&color=6b7280) |
-| Regional Train Support | Future | ![0%](https://progress-bar.xyz/0/?width=100&color=6b7280) |
-
-### Phase Overview
-
-| Phase | Focus | Status |
-|-------|-------|--------|
-| **Phase 1** | Foundation — GTFS pipeline, RDF storage, UI components | **Complete** |
-| **Phase 2** | Live Data — Route geometry, train animations, real-time positions | *In Progress* |
-| **Phase 3** | Intelligence — Delay prediction, route planning, regional trains | Planned |
+It was part of the Bachelor Practical Course Data Engineering (INHN0021) at TUM Campus Heilbronn. The full report can be found at [https://zenodo.org/records/19452041](https://zenodo.org/records/19452041) and the poster at [https://zenodo.org/records/19452568](https://zenodo.org/records/19452568).
 
 ---
 
